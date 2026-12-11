@@ -843,13 +843,6 @@ fun UIEditorApp() {
                 if (terpilihKomponen != null) {
                     val k = terpilihKomponen
                     Spacer(Modifier.height(16.dp))
-                    Text(
-                        "Edit: ${k.jenis} — \"${k.teks}\"",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = k.teks,
                         onValueChange = { baru -> perbarui(k.id) { komp -> komp.copy(teks = baru) } },
