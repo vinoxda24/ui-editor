@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +41,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -57,6 +59,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -80,7 +83,12 @@ data class Komponen(
     val padding: Int,
     val lebarPenuh: Boolean,
     val posX: Float = 0f,
-    val posY: Float = 0f
+    val posY: Float = 0f,
+    val gradAwal: Long? = null,
+    val gradAkhir: Long? = null,
+    val gradArah: String = "vertikal",
+    val borderLebar: Int = 0,
+    val borderWarna: Long = 0xFF3A4358L
 )
 
 val PALET = listOf(
@@ -106,6 +114,12 @@ fun parseHex(s: String): Long? {
     val t = s.trim().removePrefix("#")
     return try {
         when (t.length) {
+            3 -> {
+                val r = t[0].toString().repeat(2)
+                val g = t[1].toString().repeat(2)
+                val b = t[2].toString().repeat(2)
+                0xFF000000L or (r + g + b).toLong(16)
+            }
             6 -> 0xFF000000L or t.toLong(16)
             8 -> t.toLong(16)
             else -> null
@@ -128,6 +142,110 @@ fun unescapeHtml(s: String): String = s
     .replace("&lt;", "<")
     .replace("&gt;", ">")
     .replace("&amp;", "&")
+
+fun brushGradien(awal: Long, akhir: Long, arah: String): Brush {
+    val warna = listOf(Color(awal), Color(akhir))
+    return when (arah) {
+        "horizontal" -> Brush.horizontalGradient(warna)
+        "diagonal" -> Brush.linearGradient(warna, start = Offset.Zero, end = Offset.Infinite)
+        else -> Brush.verticalGradient(warna)
+    }
+}
+
+fun sudutGradien(arah: String): Int = when (arah) {
+    "horizontal" -> 90
+    "diagonal" -> 135
+    else -> 180
+}
+
+// ---------- Variabel CSS ----------
+// Kumpulkan --nama: nilai (first-wins, :root terang didahulukan) lalu
+// ganti semua var(--nama) / var(--nama, fallback) dengan nilainya.
+fun kumpulkanVariabelCss(teks: String): Map<String, String> {
+    val peta = linkedMapOf<String, String>()
+    val r = Regex("""--([a-zA-Z0-9-]+)\s*:\s*([^;}{]+);""")
+    for (m in r.findAll(teks)) {
+        val nama = m.groupValues[1]
+        val nilai = m.groupValues[2].trim()
+        if (nama.isNotEmpty() && nilai.isNotEmpty() && !peta.containsKey(nama)) peta[nama] = nilai
+    }
+    return peta
+}
+
+fun gantiVariabelCss(teks: String): String {
+    val peta = kumpulkanVariabelCss(teks)
+    if (peta.isEmpty()) return teks
+    var hasil = teks
+    repeat(5) {
+        var berubah = false
+        for ((nama, nilai) in peta) {
+            val r = Regex("""var\(\s*--""" + Regex.escape(nama) + """\s*(?:,\s*([^)]*))?\)""")
+            val baru = r.replace(hasil) { mr ->
+                val fb = mr.groupValues[1].trim()
+                if (nilai.isNotEmpty()) nilai else if (fb.isNotEmpty()) fb else mr.value
+            }
+            if (baru != hasil) { hasil = baru; berubah = true }
+        }
+        if (!berubah) break
+    }
+    // Sisa var() yang tidak didefinisikan tapi punya fallback -> pakai fallback
+    // (mis. var(--bottom-padding, 0px) di file Bos).
+    val rFallback = Regex("""var\(\s*--[a-zA-Z0-9-]+\s*,\s*([^)]*)\)""")
+    return rFallback.replace(hasil) { it.groupValues[1].trim() }
+}
+
+// ---------- Gradien & border CSS ----------
+data class GradienCss(val awal: Long, val akhir: Long, val arah: String)
+
+fun parseGradienCss(nilai: String?): GradienCss? {
+    if (nilai == null) return null
+    val t = nilai.trim().lowercase()
+    if (!t.contains("gradient(")) return null
+    val isi = t.substringAfter("gradient(", "").substringBeforeLast(")")
+    if (isi.isEmpty()) return null
+    val warna = mutableListOf<Long>()
+    val tokenRegex = Regex("""#[0-9a-f]{3,8}|rgba?\([^)]*\)|[a-z]+""")
+    val lewati = setOf("linear", "radial", "gradient", "to", "at", "circle", "ellipse", "closest", "farthest", "side", "corner", "top", "bottom", "left", "right", "center", "deg", "rem", "turn")
+    for (m in tokenRegex.findAll(isi)) {
+        val tok = m.value
+        if (tok in lewati) continue
+        if (tok[0].isDigit()) continue
+        if (tok.endsWith("%") || tok.endsWith("px") || tok.endsWith("em")) continue
+        val w = parseWarnaCss(tok) ?: continue
+        if (w == 0x00000000L) continue
+        warna.add(w)
+        if (warna.size >= 2) break
+    }
+    val arah = when {
+        t.startsWith("radial-gradient") -> "diagonal"
+        t.contains("to right") || t.contains("to left") -> "horizontal"
+        t.contains("to bottom") || t.contains("to top") -> "vertikal"
+        else -> {
+            val deg = Regex("""(\d+)deg""").find(t)?.groupValues?.get(1)?.toIntOrNull()
+            when (deg) {
+                null -> "vertikal"
+                90, 270 -> "horizontal"
+                0, 180, 360 -> "vertikal"
+                else -> "diagonal"
+            }
+        }
+    }
+    if (warna.size >= 2) return GradienCss(warna[0], warna[1], arah)
+    // Satu warna + transparent (mis. radial glow) -> gradien memudar ke transparan.
+    if (warna.size == 1 && t.contains("transparent")) return GradienCss(warna[0], 0x00000000L, arah)
+    return null
+}
+
+fun parseBorderCss(gaya: Map<String, String>): Pair<Int, Long>? {
+    val b = gaya["border"] ?: gaya["border-width"]?.let { w ->
+        "${w} solid ${gaya["border-color"] ?: ""}"
+    } ?: return null
+    val angka = Regex("""(\d+(?:\.\d+)?)\s*px""").find(b)?.groupValues?.get(1)?.toFloatOrNull()
+    val lebar = angka?.toInt() ?: return null
+    if (lebar <= 0) return null
+    val warna = parseWarnaCss(b) ?: 0xFF3A4358L
+    return lebar to warna
+}
 
 fun salin(context: Context, label: String, teks: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -163,7 +281,21 @@ fun eksporXml(daftar: List<Komponen>, aksen: Long, latar: Long): String {
     sb.append("    android:background=\"").append(latar.keHex()).append("\"\n")
     sb.append("    android:padding=\"16dp\">\n\n")
     for (k in daftar) {
-        sb.append("    <!-- posisi: x=").append(k.posX.toInt()).append("dp, y=").append(k.posY.toInt()).append("dp -->\n")
+        if (k.gradAwal != null && k.gradAkhir != null) {
+            sb.append("    <!-- gradien_").append(k.id).append(": simpan sebagai res/drawable/gradien_").append(k.id).append(".xml: ")
+            sb.append("<shape><gradient android:angle=\"").append(sudutGradien(k.gradArah)).append("\" android:startColor=\"").append(k.gradAwal.keHex()).append("\" android:endColor=\"").append(k.gradAkhir.keHex()).append("\" /></shape> -->\n")
+        }
+    }
+    if (daftar.any { it.gradAwal != null }) sb.append("\n")
+    for (k in daftar) {
+        sb.append("    <!-- posisi: x=").append(k.posX.toInt()).append("dp, y=").append(k.posY.toInt()).append("dp")
+        if (k.gradAwal != null && k.gradAkhir != null) {
+            sb.append(" | gradien: ").append(sudutGradien(k.gradArah)).append("deg ").append(k.gradAwal.keHex()).append(" -> ").append(k.gradAkhir.keHex()).append(" (pakai @drawable/gradien_").append(k.id).append(")")
+        }
+        if (k.borderLebar > 0) {
+            sb.append(" | border: ").append(k.borderLebar).append("dp ").append(k.borderWarna.keHex())
+        }
+        sb.append(" -->\n")
         val lebar = if (k.lebarPenuh) "match_parent" else "wrap_content"
         val pad = "        android:padding=\"${k.padding}dp\"\n"
         when (k.jenis) {
@@ -267,6 +399,18 @@ fun eksporXml(daftar: List<Komponen>, aksen: Long, latar: Long): String {
 fun eksporCompose(daftar: List<Komponen>, aksen: Long, latar: Long): String {
     val sb = StringBuilder()
     sb.append("@Composable\nfun LayoutHasil() {\n")
+    for (k in daftar) {
+        if (k.gradAwal != null && k.gradAkhir != null) {
+            val aHex = k.gradAwal.keHex().removePrefix("#")
+            val bHex = k.gradAkhir.keHex().removePrefix("#")
+            sb.append("    val brush").append(k.id).append(" = ")
+            when (k.gradArah) {
+                "horizontal" -> sb.append("Brush.horizontalGradient(listOf(Color(0xFF").append(aHex).append("), Color(0xFF").append(bHex).append(")))\n")
+                "diagonal" -> sb.append("Brush.linearGradient(listOf(Color(0xFF").append(aHex).append("), Color(0xFF").append(bHex).append(")), start = Offset.Zero, end = Offset.Infinite)\n")
+                else -> sb.append("Brush.verticalGradient(listOf(Color(0xFF").append(aHex).append("), Color(0xFF").append(bHex).append(")))\n")
+            }
+        }
+    }
     sb.append("    Column(\n")
     sb.append("        modifier = Modifier.fillMaxSize()\n")
     sb.append("            .background(Color(0xFF").append(latar.keHex().removePrefix("#")).append("))\n")
@@ -278,6 +422,8 @@ fun eksporCompose(daftar: List<Komponen>, aksen: Long, latar: Long): String {
         val lebar = if (k.lebarPenuh) "fillMaxWidth()" else "fillMaxWidth(0.5f)"
         val latarHex = k.warnaLatar.keHex().removePrefix("#")
         val teksHex = k.warnaTeks.keHex().removePrefix("#")
+        val latarBrush = if (k.gradAwal != null && k.gradAkhir != null) "brush" + k.id else "Color(0xFF" + latarHex + ")"
+        val tombolWarna = if (k.gradAwal != null) k.gradAwal.keHex().removePrefix("#") else latarHex
         when (k.jenis) {
             Jenis.TEKS -> {
                 sb.append("        Text(\n")
@@ -286,16 +432,19 @@ fun eksporCompose(daftar: List<Komponen>, aksen: Long, latar: Long): String {
                 sb.append("            fontSize = ").append(k.ukuranTeks.toInt()).append(".sp,\n")
                 sb.append("            modifier = Modifier.").append(lebar).append("\n")
                 sb.append("                .clip(RoundedCornerShape(").append(k.radius).append(".dp))\n")
-                sb.append("                .background(Color(0xFF").append(latarHex).append("))\n")
+            if (k.borderLebar > 0) sb.append("                .border(").append(k.borderLebar).append(".dp, Color(0xFF").append(k.borderWarna.keHex().removePrefix("#")).append("), RoundedCornerShape(").append(k.radius).append(".dp))\n")
+                sb.append("                .background(").append(latarBrush).append(")\n")
                 sb.append("                .padding(").append(k.padding).append(".dp)\n")
                 sb.append("        )\n")
             }
             Jenis.TOMBOL -> {
                 sb.append("        Button(\n")
                 sb.append("            onClick = {},\n")
-                sb.append("            modifier = Modifier.").append(lebar).append(",\n")
+                sb.append("            modifier = Modifier.").append(lebar)
+            if (k.borderLebar > 0) sb.append("\n                .border(").append(k.borderLebar).append(".dp, Color(0xFF").append(k.borderWarna.keHex().removePrefix("#")).append("), RoundedCornerShape(").append(k.radius).append(".dp))")
+            sb.append(",\n")
                 sb.append("            shape = RoundedCornerShape(").append(k.radius).append(".dp),\n")
-                sb.append("            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF").append(latarHex).append("))\n")
+                sb.append("            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF").append(tombolWarna).append("))\n")
                 sb.append("        ) {\n")
                 sb.append("            Text(\"").append(k.teks.replace("\"", "\\\"")).append("\", color = Color(0xFF").append(teksHex).append("), fontSize = ").append(k.ukuranTeks.toInt()).append(".sp)\n")
                 sb.append("        }\n")
@@ -305,7 +454,8 @@ fun eksporCompose(daftar: List<Komponen>, aksen: Long, latar: Long): String {
                 sb.append("            modifier = Modifier.").append(lebar).append("\n")
                 sb.append("                .height(140.dp)\n")
                 sb.append("                .clip(RoundedCornerShape(").append(k.radius).append(".dp))\n")
-                sb.append("                .background(Color(0xFF").append(latarHex).append(")),\n")
+            if (k.borderLebar > 0) sb.append("                .border(").append(k.borderLebar).append(".dp, Color(0xFF").append(k.borderWarna.keHex().removePrefix("#")).append("), RoundedCornerShape(").append(k.radius).append(".dp))\n")
+                sb.append("                .background(").append(latarBrush).append("),\n")
                 sb.append("            contentAlignment = Alignment.Center\n")
                 sb.append("        ) {\n")
                 sb.append("            Text(\"").append(k.teks.replace("\"", "\\\"")).append("\", color = Color(0xFF").append(teksHex).append("))\n")
@@ -315,7 +465,8 @@ fun eksporCompose(daftar: List<Komponen>, aksen: Long, latar: Long): String {
                 sb.append("        Column(\n")
                 sb.append("            modifier = Modifier.").append(lebar).append("\n")
                 sb.append("                .clip(RoundedCornerShape(").append(k.radius).append(".dp))\n")
-                sb.append("                .background(Color(0xFF").append(latarHex).append("))\n")
+            if (k.borderLebar > 0) sb.append("                .border(").append(k.borderLebar).append(".dp, Color(0xFF").append(k.borderWarna.keHex().removePrefix("#")).append("), RoundedCornerShape(").append(k.radius).append(".dp))\n")
+                sb.append("                .background(").append(latarBrush).append(")\n")
                 sb.append("                .padding(").append(k.padding).append(".dp)\n")
                 sb.append("        ) {\n")
                 sb.append("            Text(\"").append(k.teks.replace("\"", "\\\"")).append("\", color = Color(0xFF").append(teksHex).append("), fontSize = ").append(k.ukuranTeks.toInt()).append(".sp, fontWeight = FontWeight.Bold)\n")
@@ -326,7 +477,8 @@ fun eksporCompose(daftar: List<Komponen>, aksen: Long, latar: Long): String {
                 sb.append("        Column(\n")
                 sb.append("            modifier = Modifier.").append(lebar).append("\n")
                 sb.append("                .clip(RoundedCornerShape(").append(k.radius).append(".dp))\n")
-                sb.append("                .background(Color(0xFF").append(latarHex).append("))\n")
+            if (k.borderLebar > 0) sb.append("                .border(").append(k.borderLebar).append(".dp, Color(0xFF").append(k.borderWarna.keHex().removePrefix("#")).append("), RoundedCornerShape(").append(k.radius).append(".dp))\n")
+                sb.append("                .background(").append(latarBrush).append(")\n")
                 sb.append("                .padding(").append(k.padding).append(".dp)\n")
                 sb.append("        ) {\n")
                 sb.append("            Text(\"").append(k.teks.replace("\"", "\\\"")).append("\", color = Color(0xFF").append(teksHex).append("), fontSize = ").append(k.ukuranTeks.toInt()).append(".sp, fontWeight = FontWeight.Bold)\n")
@@ -342,7 +494,8 @@ fun eksporCompose(daftar: List<Komponen>, aksen: Long, latar: Long): String {
                 sb.append("            placeholder = { Text(\"").append(k.teks.replace("\"", "\\\"")).append("\") },\n")
                 sb.append("            modifier = Modifier.").append(lebar).append("\n")
                 sb.append("                .clip(RoundedCornerShape(").append(k.radius).append(".dp))\n")
-                sb.append("                .background(Color(0xFF").append(latarHex).append("))\n")
+            if (k.borderLebar > 0) sb.append("                .border(").append(k.borderLebar).append(".dp, Color(0xFF").append(k.borderWarna.keHex().removePrefix("#")).append("), RoundedCornerShape(").append(k.radius).append(".dp))\n")
+                sb.append("                .background(").append(latarBrush).append(")\n")
                 sb.append("        )\n")
             }
         }
@@ -369,6 +522,11 @@ fun eksporJson(daftar: List<Komponen>, aksen: Long, latar: Long): String {
         o.put("lebarPenuh", k.lebarPenuh)
         o.put("posX", k.posX.toDouble())
         o.put("posY", k.posY.toDouble())
+        if (k.gradAwal != null) o.put("gradAwal", k.gradAwal.keHex())
+        if (k.gradAkhir != null) o.put("gradAkhir", k.gradAkhir.keHex())
+        o.put("gradArah", k.gradArah)
+        o.put("borderLebar", k.borderLebar)
+        o.put("borderWarna", k.borderWarna.keHex())
         arr.put(o)
     }
     root.put("komponen", arr)
@@ -390,10 +548,14 @@ fun eksporHtml(daftar: List<Komponen>, aksen: Long, latar: Long): String {
     for (k in daftar) {
         val lebar = if (k.lebarPenuh) "penuh" else "setengah"
         val lebarCss = if (k.lebarPenuh) "calc(100% - ${k.posX.toInt()}px)" else "calc(50% - ${(k.posX / 2).toInt()}px)"
+        val latarCss = if (k.gradAwal != null && k.gradAkhir != null)
+            "linear-gradient(${sudutGradien(k.gradArah)}deg, ${k.gradAwal.keHex()}, ${k.gradAkhir.keHex()})"
+        else k.warnaLatar.keHex()
+        val borderCss = if (k.borderLebar > 0) "border:${k.borderLebar}px solid ${k.borderWarna.keHex()};" else ""
         val gaya = "position:absolute;left:${k.posX.toInt()}px;top:${k.posY.toInt()}px;" +
-            "background:${k.warnaLatar.keHex()};color:${k.warnaTeks.keHex()};" +
+            "background:$latarCss;color:${k.warnaTeks.keHex()};" +
             "font-size:${k.ukuranTeks.toInt()}px;border-radius:${k.radius}px;" +
-            "padding:${k.padding}px;width:$lebarCss"
+            "padding:${k.padding}px;width:$lebarCss;$borderCss"
         val atribut = " data-jenis=\"${k.jenis.name}\"" +
             " data-teks=\"${escapeXml(k.teks)}\"" +
             " data-warna-latar=\"${k.warnaLatar.keHex()}\"" +
@@ -404,7 +566,12 @@ fun eksporHtml(daftar: List<Komponen>, aksen: Long, latar: Long): String {
             " data-padding=\"${k.padding}\"" +
             " data-lebar=\"$lebar\"" +
             " data-pos-x=\"${k.posX.toInt()}\"" +
-            " data-pos-y=\"${k.posY.toInt()}\""
+            " data-pos-y=\"${k.posY.toInt()}\"" +
+            " data-grad-awal=\"${k.gradAwal?.keHex() ?: ""}\"" +
+            " data-grad-akhir=\"${k.gradAkhir?.keHex() ?: ""}\"" +
+            " data-grad-arah=\"${k.gradArah}\"" +
+            " data-border-lebar=\"${k.borderLebar}\"" +
+            " data-border-warna=\"${k.borderWarna.keHex()}\""
         when (k.jenis) {
             Jenis.TEKS -> {
                 sb.append("<div class=\"el\"$atribut style=\"$gaya\">${escapeXml(k.teks)}</div>\n")
@@ -527,7 +694,10 @@ fun bersihTeksHtml(s: String): String {
 }
 
 fun komponenDariGaya(id: Long, jenis: Jenis, teks: String, gaya: Map<String, String>): Komponen {
-    val latar = parseWarnaCss(gaya["background-color"]) ?: parseWarnaCss(gaya["background"]) ?: 0xFF1E2433L
+    val latarCss = gaya["background"] ?: gaya["background-color"]
+    val gradien = parseGradienCss(latarCss) ?: parseGradienCss(gaya["background-image"])
+    val latar = if (gradien != null) gradien.awal
+        else parseWarnaCss(gaya["background-color"]) ?: parseWarnaCss(latarCss) ?: 0xFF1E2433L
     val warnaTeks = parseWarnaCss(gaya["color"]) ?: 0xFFE9EDF5L
     val ukuran = (parsePxCss(gaya["font-size"])?.toFloat() ?: 16f).coerceIn(10f, 28f)
     val radius = (parsePxCss(gaya["border-radius"]) ?: 12).coerceIn(0, 28)
@@ -536,11 +706,44 @@ fun komponenDariGaya(id: Long, jenis: Jenis, teks: String, gaya: Map<String, Str
     val penuh = lebar == null || lebar == "100%" || lebar == "auto"
     val posX = (parsePxCss(gaya["left"])?.toFloat() ?: 0f).coerceAtLeast(0f)
     val posY = (parsePxCss(gaya["top"])?.toFloat() ?: 0f).coerceAtLeast(0f)
-    return Komponen(id, jenis, teks, latar, warnaTeks, ukuran, radius, padding, penuh, posX, posY)
+    val border = parseBorderCss(gaya)
+    return Komponen(
+        id, jenis, teks, latar, warnaTeks, ukuran, radius, padding, penuh, posX, posY,
+        gradAwal = gradien?.awal, gradAkhir = gradien?.akhir, gradArah = gradien?.arah ?: "vertikal",
+        borderLebar = border?.first ?: 0, borderWarna = border?.second ?: 0xFF3A4358L
+    )
+}
+
+// Aturan gaya dari blok <style>: selektor kelas sederhana (.nama) dan
+// selektor elemen (body, button). Kunci: nama kelas, atau "tag:body".
+fun kumpulkanAturanGaya(html: String): Map<String, Map<String, String>> {
+    val peta = mutableMapOf<String, MutableMap<String, String>>()
+    val blokRegex = Regex("""<style[^>]*>(.*?)</style>""", RegexOption.DOT_MATCHES_ALL)
+    val aturanRegex = Regex("""([^{}]+)\{([^}]*)\}""")
+    for (blok in blokRegex.findAll(html)) {
+        val isiStyle = blok.groupValues[1]
+        for (a in aturanRegex.findAll(isiStyle)) {
+            val selektor = a.groupValues[1]
+            if (selektor.contains("@")) continue
+            val props = parseGayaCss(a.groupValues[2])
+            if (props.isEmpty()) continue
+            val kelas = Regex("""\.([a-zA-Z0-9_-]+)""").findAll(selektor).map { it.groupValues[1] }.toList()
+            val kunci = if (kelas.isNotEmpty()) listOf(kelas.last())
+                else listOf("tag:" + selektor.trim().split(Regex("""[\s>+~]""")).last().lowercase())
+            for (k in kunci) {
+                val gabung = peta.getOrPut(k) { mutableMapOf() }
+                gabung.putAll(props)
+            }
+        }
+    }
+    return peta
 }
 
 fun imporHtmlGenerik(teks: String, idAwal: Long): DesainImpor? {
-    var html = teks
+    // Ganti var(--nama) dengan nilai :root dulu, lalu baca aturan kelas
+    // dari <style> (mis. .fill / .cb di file Bos) sebelum blok itu dibuang.
+    var html = gantiVariabelCss(teks)
+    val aturanGaya = kumpulkanAturanGaya(html)
     html = html.replace(Regex("""<head[\s>].*?</head>""", RegexOption.DOT_MATCHES_ALL), " ")
     html = html.replace(Regex("""<style[\s>].*?</style>""", RegexOption.DOT_MATCHES_ALL), " ")
     html = html.replace(Regex("""<script[\s>].*?</script>""", RegexOption.DOT_MATCHES_ALL), " ")
@@ -564,7 +767,9 @@ fun imporHtmlGenerik(teks: String, idAwal: Long): DesainImpor? {
     fun tambah(jenis: Jenis, teksKomponen: String, gaya: Map<String, String>) {
         if (list.size >= 40) { terpotong = true; return }
         val t = teksKomponen.trim()
-        if (t.isEmpty() && jenis != Jenis.GAMBAR) return
+        val punyaGradien = gaya["background"]?.contains("gradient(") == true ||
+            gaya["background-image"]?.contains("gradient(") == true
+        if (t.isEmpty() && jenis != Jenis.GAMBAR && !punyaGradien) return
         var k = komponenDariGaya(id++, jenis, t, gaya)
         if (k.posX == 0f && k.posY == 0f) {
             k = k.copy(posX = 16f + (list.size % 4) * 24f, posY = 16f + (list.size % 5) * 32f)
@@ -573,9 +778,13 @@ fun imporHtmlGenerik(teks: String, idAwal: Long): DesainImpor? {
         if (jenis == Jenis.TOMBOL && aksenGlobal == null) aksenGlobal = k.warnaLatar
     }
 
-    Regex("""<body[^>]*>""").find(html)?.value?.let { tagBody ->
-        val gaya = parseGayaCss(attrTag(tagBody, "style"))
-        val latarBody = parseWarnaCss(gaya["background-color"]) ?: parseWarnaCss(gaya["background"])
+    run {
+        val gayaBody = mutableMapOf<String, String>()
+        aturanGaya["tag:body"]?.let { gayaBody.putAll(it) }
+        Regex("""<body[^>]*>""").find(html)?.value?.let { tagBody ->
+            gayaBody.putAll(parseGayaCss(attrTag(tagBody, "style")))
+        }
+        val latarBody = parseWarnaCss(gayaBody["background-color"]) ?: parseWarnaCss(gayaBody["background"])
         if (latarBody != null) latarGlobal = latarBody
     }
 
@@ -621,7 +830,12 @@ fun imporHtmlGenerik(teks: String, idAwal: Long): DesainImpor? {
                 val mNama = Regex("""<\s*([a-zA-Z][a-zA-Z0-9]*)""").find(s) ?: continue
                 val nama = mNama.groupValues[1].lowercase()
                 val selfClose = s.trimEnd().endsWith("/>") || nama in voidTag
-                val gaya = parseGayaCss(attrTag(s, "style"))
+                val gayaGabung = mutableMapOf<String, String>()
+                aturanGaya["tag:$nama"]?.let { gayaGabung.putAll(it) }
+                val kelasElemen = attrTag(s, "class")?.split(Regex("""\s+""")) ?: emptyList()
+                for (kl in kelasElemen) aturanGaya[kl]?.let { gayaGabung.putAll(it) }
+                gayaGabung.putAll(parseGayaCss(attrTag(s, "style")))
+                val gaya = gayaGabung
                 val sembunyi = gaya["display"] == "none" || gaya["visibility"] == "hidden"
                 val lewatiEfektif = nama in lewatiTag || sembunyi || stack.any { it.lewati }
                 when (nama) {
@@ -689,7 +903,12 @@ fun imporHtmlCepat(teks: String, idAwal: Long): DesainImpor? {
                     padding = attr("data-padding")?.toIntOrNull() ?: 12,
                     lebarPenuh = (attr("data-lebar") ?: "penuh") != "setengah",
                     posX = attr("data-pos-x")?.toFloatOrNull() ?: 0f,
-                    posY = attr("data-pos-y")?.toFloatOrNull() ?: 0f
+                    posY = attr("data-pos-y")?.toFloatOrNull() ?: 0f,
+                    gradAwal = attr("data-grad-awal")?.takeIf { it.isNotEmpty() }?.let { parseHex(it) },
+                    gradAkhir = attr("data-grad-akhir")?.takeIf { it.isNotEmpty() }?.let { parseHex(it) },
+                    gradArah = attr("data-grad-arah") ?: "vertikal",
+                    borderLebar = attr("data-border-lebar")?.toIntOrNull() ?: 0,
+                    borderWarna = attr("data-border-warna")?.let { parseHex(it) } ?: 0xFF3A4358L
                 )
             )
         }
@@ -728,7 +947,12 @@ fun imporJson(teks: String, idAwal: Long): DesainImpor? {
                     padding = o.optInt("padding", 12),
                     lebarPenuh = o.optBoolean("lebarPenuh", true),
                     posX = o.optDouble("posX", 0.0).toFloat(),
-                    posY = o.optDouble("posY", 0.0).toFloat()
+                    posY = o.optDouble("posY", 0.0).toFloat(),
+                    gradAwal = o.optString("gradAwal", "").let { if (it.isEmpty()) null else parseHex(it) },
+                    gradAkhir = o.optString("gradAkhir", "").let { if (it.isEmpty()) null else parseHex(it) },
+                    gradArah = o.optString("gradArah", "vertikal"),
+                    borderLebar = o.optInt("borderLebar", 0),
+                    borderWarna = parseHex(o.optString("borderWarna", "#3A4358")) ?: 0xFF3A4358L
                 )
             )
         }
@@ -1007,6 +1231,67 @@ fun UIEditorApp() {
                                     )
                                 ) { Text("Setengah") }
                             }
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("Pakai gradien", color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                Switch(
+                                    checked = k.gradAwal != null && k.gradAkhir != null,
+                                    onCheckedChange = { nyala ->
+                                        if (nyala) perbarui(k.id) {
+                                            it.copy(
+                                                gradAwal = it.gradAwal ?: aksen,
+                                                gradAkhir = it.gradAkhir ?: it.warnaLatar,
+                                                gradArah = it.gradArah
+                                            )
+                                        } else perbarui(k.id) { it.copy(gradAwal = null, gradAkhir = null) }
+                                    }
+                                )
+                            }
+                            if (k.gradAwal != null && k.gradAkhir != null) {
+                                Spacer(Modifier.height(6.dp))
+                                Text("Warna awal gradien", color = Color(0xFF8B96AB), fontSize = 12.sp)
+                                BarisWarna(k.gradAwal) { warnaBaru -> perbarui(k.id) { it.copy(gradAwal = warnaBaru) } }
+                                KolomHex("Hex warna awal", k.gradAwal) { warnaBaru -> perbarui(k.id) { it.copy(gradAwal = warnaBaru) } }
+                                Spacer(Modifier.height(6.dp))
+                                Text("Warna akhir gradien", color = Color(0xFF8B96AB), fontSize = 12.sp)
+                                BarisWarna(k.gradAkhir) { warnaBaru -> perbarui(k.id) { it.copy(gradAkhir = warnaBaru) } }
+                                KolomHex("Hex warna akhir", k.gradAkhir) { warnaBaru -> perbarui(k.id) { it.copy(gradAkhir = warnaBaru) } }
+                                Spacer(Modifier.height(6.dp))
+                                Text("Arah gradien", color = Color(0xFF8B96AB), fontSize = 12.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { perbarui(k.id) { it.copy(gradArah = "vertikal") } },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (k.gradArah == "vertikal") Color(aksen) else Color(0xFF2A3145)
+                                        )
+                                    ) { Text("Atas-Bawah", fontSize = 12.sp) }
+                                    Button(
+                                        onClick = { perbarui(k.id) { it.copy(gradArah = "horizontal") } },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (k.gradArah == "horizontal") Color(aksen) else Color(0xFF2A3145)
+                                        )
+                                    ) { Text("Kiri-Kanan", fontSize = 12.sp) }
+                                    Button(
+                                        onClick = { perbarui(k.id) { it.copy(gradArah = "diagonal") } },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (k.gradArah == "diagonal") Color(aksen) else Color(0xFF2A3145)
+                                        )
+                                    ) { Text("Diagonal", fontSize = 12.sp) }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text("Border", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            BarisSlider("Lebar border", k.borderLebar.toFloat(), 0f, 8f, "dp") { nilai ->
+                                perbarui(k.id) { it.copy(borderLebar = nilai.toInt()) }
+                            }
+                            if (k.borderLebar > 0) {
+                                Text("Warna border", color = Color(0xFF8B96AB), fontSize = 12.sp)
+                                BarisWarna(k.borderWarna) { warnaBaru -> perbarui(k.id) { it.copy(borderWarna = warnaBaru) } }
+                                KolomHex("Hex warna border", k.borderWarna) { warnaBaru -> perbarui(k.id) { it.copy(borderWarna = warnaBaru) } }
+                            }
                             Spacer(Modifier.height(12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(onClick = { pindah(k.id, -1) }, modifier = Modifier.weight(1f)) { Text("Naik") }
@@ -1145,7 +1430,12 @@ fun TampilKomponen(k: Komponen, dipilih: Boolean, aksen: Long, onPilih: () -> Un
     val density = LocalDensity.current
     val dasar = lebar
         .clip(bentuk)
-        .background(Color(k.warnaLatar))
+        .then(
+            if (k.gradAwal != null && k.gradAkhir != null)
+                Modifier.background(brushGradien(k.gradAwal, k.gradAkhir, k.gradArah), bentuk)
+            else
+                Modifier.background(Color(k.warnaLatar))
+        )
         .offset { IntOffset(k.posX.dp.roundToPx(), k.posY.dp.roundToPx()) }
         .pointerInput(k.id) {
             awaitEachGesture {
@@ -1166,7 +1456,13 @@ fun TampilKomponen(k: Komponen, dipilih: Boolean, aksen: Long, onPilih: () -> Un
                 }
             }
         }
-        .then(if (dipilih) Modifier.border(2.dp, Color(aksen), bentuk) else Modifier)
+        .then(
+            when {
+                dipilih -> Modifier.border(2.dp, Color(aksen), bentuk)
+                k.borderLebar > 0 -> Modifier.border(k.borderLebar.dp, Color(k.borderWarna), bentuk)
+                else -> Modifier
+            }
+        )
     when (k.jenis) {
         Jenis.TEKS -> {
             Box(dasar.padding(k.padding.dp)) {
