@@ -488,21 +488,21 @@ fun UIEditorApp() {
                     )
                     Spacer(Modifier.height(8.dp))
                     Text("Warna latar", color = Color(0xFF8B96AB), fontSize = 12.sp)
-                    BarisWarna(k.warnaLatar) { perbarui(k.id) { it.copy(warnaLatar = it) } }
-                    KolomHex("Hex warna latar", k.warnaLatar) { perbarui(k.id) { it.copy(warnaLatar = it) } }
+                    BarisWarna(k.warnaLatar) { warnaBaru -> perbarui(k.id) { it.copy(warnaLatar = warnaBaru) } }
+                    KolomHex("Hex warna latar", k.warnaLatar) { warnaBaru -> perbarui(k.id) { it.copy(warnaLatar = warnaBaru) } }
                     Spacer(Modifier.height(6.dp))
                     Text("Warna teks", color = Color(0xFF8B96AB), fontSize = 12.sp)
-                    BarisWarna(k.warnaTeks) { perbarui(k.id) { it.copy(warnaTeks = it) } }
-                    KolomHex("Hex warna teks", k.warnaTeks) { perbarui(k.id) { it.copy(warnaTeks = it) } }
+                    BarisWarna(k.warnaTeks) { warnaBaru -> perbarui(k.id) { it.copy(warnaTeks = warnaBaru) } }
+                    KolomHex("Hex warna teks", k.warnaTeks) { warnaBaru -> perbarui(k.id) { it.copy(warnaTeks = warnaBaru) } }
                     Spacer(Modifier.height(8.dp))
-                    BarisSlider("Ukuran teks", k.ukuranTeks, 10f, 28f, "sp") {
-                        perbarui(k.id) { it.copy(ukuranTeks = it) }
+                    BarisSlider("Ukuran teks", k.ukuranTeks, 10f, 28f, "sp") { nilai ->
+                        perbarui(k.id) { it.copy(ukuranTeks = nilai) }
                     }
-                    BarisSlider("Radius sudut", k.radius.toFloat(), 0f, 28f, "dp") {
-                        perbarui(k.id) { it.copy(radius = it.toInt()) }
+                    BarisSlider("Radius sudut", k.radius.toFloat(), 0f, 28f, "dp") { nilai ->
+                        perbarui(k.id) { it.copy(radius = nilai.toInt()) }
                     }
-                    BarisSlider("Padding", k.padding.toFloat(), 0f, 24f, "dp") {
-                        perbarui(k.id) { it.copy(padding = it.toInt()) }
+                    BarisSlider("Padding", k.padding.toFloat(), 0f, 24f, "dp") { nilai ->
+                        perbarui(k.id) { it.copy(padding = nilai.toInt()) }
                     }
                     Spacer(Modifier.height(8.dp))
                     Text("Lebar", color = Color(0xFF8B96AB), fontSize = 12.sp)
