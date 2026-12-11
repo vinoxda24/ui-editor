@@ -27,12 +27,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,6 +50,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class Jenis { TEKS, TOMBOL, GAMBAR, KARTU, DAFTAR, INPUT }
 
@@ -322,6 +326,65 @@ fun eksporCompose(daftar: List<Komponen>, aksen: Long, latar: Long): String {
     return sb.toString()
 }
 
+fun eksporJson(daftar: List<Komponen>, aksen: Long, latar: Long): String {
+    val root = JSONObject()
+    root.put("versi", 1)
+    root.put("aksen", aksen.keHex())
+    root.put("latarKanvas", latar.keHex())
+    val arr = JSONArray()
+    for (k in daftar) {
+        val o = JSONObject()
+        o.put("jenis", k.jenis.name)
+        o.put("teks", k.teks)
+        o.put("warnaLatar", k.warnaLatar.keHex())
+        o.put("warnaTeks", k.warnaTeks.keHex())
+        o.put("ukuranTeks", k.ukuranTeks.toDouble())
+        o.put("radius", k.radius)
+        o.put("padding", k.padding)
+        o.put("lebarPenuh", k.lebarPenuh)
+        arr.put(o)
+    }
+    root.put("komponen", arr)
+    return root.toString(2)
+}
+
+data class DesainImpor(val komponen: List<Komponen>, val aksen: Long, val latar: Long)
+
+fun imporJson(teks: String, idAwal: Long): DesainImpor? {
+    return try {
+        val root = JSONObject(teks)
+        val aksen = parseHex(root.optString("aksen", "#7C3AED")) ?: 0xFF7C3AEDL
+        val latar = parseHex(root.optString("latarKanvas", "#11141B")) ?: 0xFF11141BL
+        val arr = root.getJSONArray("komponen")
+        val list = mutableListOf<Komponen>()
+        var id = idAwal
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val jenis = try {
+                Jenis.valueOf(o.optString("jenis", "TEKS"))
+            } catch (e: Exception) {
+                Jenis.TEKS
+            }
+            list.add(
+                Komponen(
+                    id = id++,
+                    jenis = jenis,
+                    teks = o.optString("teks", ""),
+                    warnaLatar = parseHex(o.optString("warnaLatar", "#1E2433")) ?: 0xFF1E2433L,
+                    warnaTeks = parseHex(o.optString("warnaTeks", "#E9EDF5")) ?: 0xFFE9EDF5L,
+                    ukuranTeks = o.optDouble("ukuranTeks", 16.0).toFloat(),
+                    radius = o.optInt("radius", 12),
+                    padding = o.optInt("padding", 12),
+                    lebarPenuh = o.optBoolean("lebarPenuh", true)
+                )
+            )
+        }
+        DesainImpor(list, aksen, latar)
+    } catch (e: Exception) {
+        null
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -343,6 +406,9 @@ fun UIEditorApp() {
     var aksen by remember { mutableStateOf(0xFF7C3AEDL) }
     var latarKanvas by remember { mutableStateOf(0xFF11141BL) }
     var idBerikutnya by remember { mutableStateOf(100L) }
+    var tampilEkspor by remember { mutableStateOf(false) }
+    var tampilImpor by remember { mutableStateOf(false) }
+    var teksImpor by remember { mutableStateOf("") }
 
     fun perbarui(id: Long, ubah: (Komponen) -> Komponen) {
         val i = daftar.indexOfFirst { it.id == id }
@@ -542,35 +608,135 @@ fun UIEditorApp() {
                     )
                 }
 
-                Spacer(Modifier.height(16.dp))
-                Text("Ekspor", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { salin(context, "XML layout", eksporXml(daftar, aksen, latarKanvas)) },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Salin XML") }
-                    Button(
-                        onClick = { bagikan(context, "Layout XML — UI Editor", eksporXml(daftar, aksen, latarKanvas)) },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Bagikan XML") }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { salin(context, "Kode Compose", eksporCompose(daftar, aksen, latarKanvas)) },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Salin Compose") }
-                    Button(
-                        onClick = { bagikan(context, "Kode Compose — UI Editor", eksporCompose(daftar, aksen, latarKanvas)) },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Bagikan Compose") }
-                }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Kode dibuat dari kanvas saat ini.",
+                    "Tombol Ekspor & Impor selalu terlihat di bar bawah.",
                     color = Color(0xFF8B96AB),
                     fontSize = 12.sp
+                )
+            }
+
+            // Bar aksi bawah — selalu terlihat, di luar scroll panel editor
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF171C28))
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { tampilEkspor = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                ) { Text("Ekspor", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                Button(
+                    onClick = { tampilImpor = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A3145)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                ) { Text("Impor", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+            }
+
+            // Dialog Ekspor
+            if (tampilEkspor) {
+                AlertDialog(
+                    onDismissRequest = { tampilEkspor = false },
+                    title = { Text("Ekspor desain") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    salin(context, "XML layout", eksporXml(daftar, aksen, latarKanvas))
+                                    tampilEkspor = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Salin XML") }
+                            Button(
+                                onClick = {
+                                    bagikan(context, "Layout XML — UI Editor", eksporXml(daftar, aksen, latarKanvas))
+                                    tampilEkspor = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Bagikan XML") }
+                            Button(
+                                onClick = {
+                                    salin(context, "Kode Compose", eksporCompose(daftar, aksen, latarKanvas))
+                                    tampilEkspor = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Salin Compose") }
+                            Button(
+                                onClick = {
+                                    bagikan(context, "Kode Compose — UI Editor", eksporCompose(daftar, aksen, latarKanvas))
+                                    tampilEkspor = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Bagikan Compose") }
+                            Button(
+                                onClick = {
+                                    salin(context, "JSON desain", eksporJson(daftar, aksen, latarKanvas))
+                                    tampilEkspor = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Salin JSON") }
+                        }
+                    },
+                    confirmButton = {},
+                    dismissButton = {
+                        TextButton(onClick = { tampilEkspor = false }) { Text("Tutup") }
+                    }
+                )
+            }
+
+            // Dialog Impor
+            if (tampilImpor) {
+                AlertDialog(
+                    onDismissRequest = { tampilImpor = false },
+                    title = { Text("Impor desain") },
+                    text = {
+                        Column {
+                            Text(
+                                "Tempel JSON desain hasil ekspor (Salin JSON).",
+                                color = Color(0xFF8B96AB),
+                                fontSize = 12.sp
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = teksImpor,
+                                onValueChange = { teksImpor = it },
+                                placeholder = { Text("{\"versi\": 1, ...}") },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(180.dp),
+                                minLines = 6
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                val hasil = imporJson(teksImpor, idBerikutnya)
+                                if (hasil == null) {
+                                    Toast.makeText(context, "JSON tidak valid", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    daftar.clear()
+                                    daftar.addAll(hasil.komponen)
+                                    idBerikutnya += hasil.komponen.size + 1
+                                    aksen = hasil.aksen
+                                    latarKanvas = hasil.latar
+                                    terpilih = null
+                                    teksImpor = ""
+                                    tampilImpor = false
+                                    Toast.makeText(context, "Desain dimuat", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        ) { Text("Muat") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { tampilImpor = false }) { Text("Batal") }
+                    }
                 )
             }
         }
