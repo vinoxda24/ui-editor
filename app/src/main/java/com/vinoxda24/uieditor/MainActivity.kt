@@ -10,6 +10,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -46,10 +50,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
@@ -65,7 +76,9 @@ data class Komponen(
     val ukuranTeks: Float,
     val radius: Int,
     val padding: Int,
-    val lebarPenuh: Boolean
+    val lebarPenuh: Boolean,
+    val posX: Float = 0f,
+    val posY: Float = 0f
 )
 
 val PALET = listOf(
@@ -129,13 +142,13 @@ fun bagikan(context: Context, judul: String, teks: String) {
     context.startActivity(Intent.createChooser(intent, judul))
 }
 
-fun komponenBaru(id: Long, jenis: Jenis, aksen: Long): Komponen = when (jenis) {
-    Jenis.TEKS -> Komponen(id, jenis, "Teks baru", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 12, 8, true)
-    Jenis.TOMBOL -> Komponen(id, jenis, "Tombol", aksen, 0xFFFFFFFFL, 16f, 16, 8, true)
-    Jenis.GAMBAR -> Komponen(id, jenis, "Gambar (placeholder)", 0xFF2A3145L, 0xFF8B96ABL, 14f, 12, 0, true)
-    Jenis.KARTU -> Komponen(id, jenis, "Judul Kartu", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 16, 8, true)
-    Jenis.DAFTAR -> Komponen(id, jenis, "Daftar", 0xFF1E2433L, 0xFFE9EDF5L, 15f, 12, 8, true)
-    Jenis.INPUT -> Komponen(id, jenis, "Tulis di sini...", 0xFF1E2433L, 0xFFE9EDF5L, 15f, 12, 8, true)
+fun komponenBaru(id: Long, jenis: Jenis, aksen: Long, posX: Float = 16f, posY: Float = 16f): Komponen = when (jenis) {
+    Jenis.TEKS -> Komponen(id, jenis, "Teks baru", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 12, 8, true, posX, posY)
+    Jenis.TOMBOL -> Komponen(id, jenis, "Tombol", aksen, 0xFFFFFFFFL, 16f, 16, 8, true, posX, posY)
+    Jenis.GAMBAR -> Komponen(id, jenis, "Gambar (placeholder)", 0xFF2A3145L, 0xFF8B96ABL, 14f, 12, 0, true, posX, posY)
+    Jenis.KARTU -> Komponen(id, jenis, "Judul Kartu", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 16, 8, true, posX, posY)
+    Jenis.DAFTAR -> Komponen(id, jenis, "Daftar", 0xFF1E2433L, 0xFFE9EDF5L, 15f, 12, 8, true, posX, posY)
+    Jenis.INPUT -> Komponen(id, jenis, "Tulis di sini...", 0xFF1E2433L, 0xFFE9EDF5L, 15f, 12, 8, true, posX, posY)
 }
 
 fun eksporXml(daftar: List<Komponen>, aksen: Long, latar: Long): String {
@@ -148,6 +161,7 @@ fun eksporXml(daftar: List<Komponen>, aksen: Long, latar: Long): String {
     sb.append("    android:background=\"").append(latar.keHex()).append("\"\n")
     sb.append("    android:padding=\"16dp\">\n\n")
     for (k in daftar) {
+        sb.append("    <!-- posisi: x=").append(k.posX.toInt()).append("dp, y=").append(k.posY.toInt()).append("dp -->\n")
         val lebar = if (k.lebarPenuh) "match_parent" else "wrap_content"
         val pad = "        android:padding=\"${k.padding}dp\"\n"
         when (k.jenis) {
@@ -258,6 +272,7 @@ fun eksporCompose(daftar: List<Komponen>, aksen: Long, latar: Long): String {
     sb.append("        verticalArrangement = Arrangement.spacedBy(12.dp)\n")
     sb.append("    ) {\n")
     for (k in daftar) {
+        sb.append("        // posisi: x=").append(k.posX.toInt()).append("dp, y=").append(k.posY.toInt()).append("dp\n")
         val lebar = if (k.lebarPenuh) "fillMaxWidth()" else "fillMaxWidth(0.5f)"
         val latarHex = k.warnaLatar.keHex().removePrefix("#")
         val teksHex = k.warnaTeks.keHex().removePrefix("#")
@@ -350,6 +365,8 @@ fun eksporJson(daftar: List<Komponen>, aksen: Long, latar: Long): String {
         o.put("radius", k.radius)
         o.put("padding", k.padding)
         o.put("lebarPenuh", k.lebarPenuh)
+        o.put("posX", k.posX.toDouble())
+        o.put("posY", k.posY.toDouble())
         arr.put(o)
     }
     root.put("komponen", arr)
@@ -358,19 +375,21 @@ fun eksporJson(daftar: List<Komponen>, aksen: Long, latar: Long): String {
 
 fun eksporHtml(daftar: List<Komponen>, aksen: Long, latar: Long): String {
     val sb = StringBuilder()
+    val tinggiBungkus = ((daftar.maxOfOrNull { it.posY } ?: 0f) + 300f).toInt().coerceAtLeast(360)
     sb.append("<!DOCTYPE html>\n<html lang=\"id\">\n<head>\n<meta charset=\"utf-8\">\n")
     sb.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
     sb.append("<title>Desain UI Editor</title>\n<style>\n")
     sb.append("body{margin:0;background:").append(latar.keHex()).append(";font-family:system-ui,-apple-system,sans-serif}\n")
-    sb.append(".wrap{max-width:480px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}\n")
+    sb.append(".wrap{max-width:480px;margin:0 auto;padding:16px;box-sizing:border-box;position:relative;min-height:${tinggiBungkus}px}\n")
     sb.append(".el{box-sizing:border-box}\n")
     sb.append("</style>\n</head>\n<body>\n")
     sb.append("<div class=\"wrap\" data-aksen=\"").append(aksen.keHex())
         .append("\" data-latar=\"").append(latar.keHex()).append("\">\n")
     for (k in daftar) {
         val lebar = if (k.lebarPenuh) "penuh" else "setengah"
-        val lebarCss = if (k.lebarPenuh) "100%" else "50%"
-        val gaya = "background:${k.warnaLatar.keHex()};color:${k.warnaTeks.keHex()};" +
+        val lebarCss = if (k.lebarPenuh) "calc(100% - ${k.posX.toInt()}px)" else "calc(50% - ${(k.posX / 2).toInt()}px)"
+        val gaya = "position:absolute;left:${k.posX.toInt()}px;top:${k.posY.toInt()}px;" +
+            "background:${k.warnaLatar.keHex()};color:${k.warnaTeks.keHex()};" +
             "font-size:${k.ukuranTeks.toInt()}px;border-radius:${k.radius}px;" +
             "padding:${k.padding}px;width:$lebarCss"
         val atribut = " data-jenis=\"${k.jenis.name}\"" +
@@ -381,7 +400,9 @@ fun eksporHtml(daftar: List<Komponen>, aksen: Long, latar: Long): String {
             " data-ukuran=\"${k.ukuranTeks.toInt()}\"" +
             " data-radius=\"${k.radius}\"" +
             " data-padding=\"${k.padding}\"" +
-            " data-lebar=\"$lebar\""
+            " data-lebar=\"$lebar\"" +
+            " data-pos-x=\"${k.posX.toInt()}\"" +
+            " data-pos-y=\"${k.posY.toInt()}\""
         when (k.jenis) {
             Jenis.TEKS -> {
                 sb.append("<div class=\"el\"$atribut style=\"$gaya\">${escapeXml(k.teks)}</div>\n")
@@ -511,7 +532,9 @@ fun komponenDariGaya(id: Long, jenis: Jenis, teks: String, gaya: Map<String, Str
     val padding = (parsePxCss(gaya["padding"]) ?: 12).coerceIn(0, 24)
     val lebar = gaya["width"]?.trim()?.lowercase()
     val penuh = lebar == null || lebar == "100%" || lebar == "auto"
-    return Komponen(id, jenis, teks, latar, warnaTeks, ukuran, radius, padding, penuh)
+    val posX = (parsePxCss(gaya["left"])?.toFloat() ?: 0f).coerceAtLeast(0f)
+    val posY = (parsePxCss(gaya["top"])?.toFloat() ?: 0f).coerceAtLeast(0f)
+    return Komponen(id, jenis, teks, latar, warnaTeks, ukuran, radius, padding, penuh, posX, posY)
 }
 
 fun imporHtmlGenerik(teks: String, idAwal: Long): DesainImpor? {
@@ -540,7 +563,10 @@ fun imporHtmlGenerik(teks: String, idAwal: Long): DesainImpor? {
         if (list.size >= 40) { terpotong = true; return }
         val t = teksKomponen.trim()
         if (t.isEmpty() && jenis != Jenis.GAMBAR) return
-        val k = komponenDariGaya(id++, jenis, t, gaya)
+        var k = komponenDariGaya(id++, jenis, t, gaya)
+        if (k.posX == 0f && k.posY == 0f) {
+            k = k.copy(posX = 16f + (list.size % 4) * 24f, posY = 16f + (list.size % 5) * 32f)
+        }
         list.add(k)
         if (jenis == Jenis.TOMBOL && aksenGlobal == null) aksenGlobal = k.warnaLatar
     }
@@ -659,7 +685,9 @@ fun imporHtmlCepat(teks: String, idAwal: Long): DesainImpor? {
                     ukuranTeks = attr("data-ukuran")?.toFloatOrNull() ?: 16f,
                     radius = attr("data-radius")?.toIntOrNull() ?: 12,
                     padding = attr("data-padding")?.toIntOrNull() ?: 12,
-                    lebarPenuh = (attr("data-lebar") ?: "penuh") != "setengah"
+                    lebarPenuh = (attr("data-lebar") ?: "penuh") != "setengah",
+                    posX = attr("data-pos-x")?.toFloatOrNull() ?: 0f,
+                    posY = attr("data-pos-y")?.toFloatOrNull() ?: 0f
                 )
             )
         }
@@ -696,7 +724,9 @@ fun imporJson(teks: String, idAwal: Long): DesainImpor? {
                     ukuranTeks = o.optDouble("ukuranTeks", 16.0).toFloat(),
                     radius = o.optInt("radius", 12),
                     padding = o.optInt("padding", 12),
-                    lebarPenuh = o.optBoolean("lebarPenuh", true)
+                    lebarPenuh = o.optBoolean("lebarPenuh", true),
+                    posX = o.optDouble("posX", 0.0).toFloat(),
+                    posY = o.optDouble("posY", 0.0).toFloat()
                 )
             )
         }
@@ -718,9 +748,9 @@ fun UIEditorApp() {
     val context = LocalContext.current
     val daftar = remember {
         mutableStateListOf(
-            Komponen(1, Jenis.TEKS, "Selamat datang di UI Editor", 0xFF1E2433L, 0xFFE9EDF5L, 18f, 12, 8, true),
-            Komponen(2, Jenis.TOMBOL, "Tombol Contoh", 0xFF7C3AEDL, 0xFFFFFFFFL, 16f, 16, 8, true),
-            Komponen(3, Jenis.KARTU, "Kartu Contoh", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 16, 8, true)
+            Komponen(1, Jenis.TEKS, "Selamat datang di UI Editor", 0xFF1E2433L, 0xFFE9EDF5L, 18f, 12, 8, true, 16f, 16f),
+            Komponen(2, Jenis.TOMBOL, "Tombol Contoh", 0xFF7C3AEDL, 0xFFFFFFFFL, 16f, 16, 8, true, 16f, 76f),
+            Komponen(3, Jenis.KARTU, "Kartu Contoh", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 16, 8, true, 16f, 136f)
         )
     }
     var terpilih by remember { mutableStateOf<Long?>(null) }
@@ -730,6 +760,7 @@ fun UIEditorApp() {
     var tampilEkspor by remember { mutableStateOf(false) }
     var tampilImpor by remember { mutableStateOf(false) }
     var tampilEdit by remember { mutableStateOf(false) }
+    var ukuranKanvas by remember { mutableStateOf(IntSize.Zero) }
     var teksImpor by remember { mutableStateOf("") }
 
     fun perbarui(id: Long, ubah: (Komponen) -> Komponen) {
@@ -763,35 +794,40 @@ fun UIEditorApp() {
                 .fillMaxSize()
                 .background(Color(0xFF0B0E13))
         ) {
-            // Kanvas preview
+            // Kanvas preview — posisi bebas, komponen bisa digeser seperti bubble chat
+            val densityKanvas = LocalDensity.current
+            val lebarKanvasDp = with(densityKanvas) { ukuranKanvas.width.toDp().value }
+            val tinggiKanvasDp = with(densityKanvas) { ukuranKanvas.height.toDp().value }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .background(Color(latarKanvas))
+                    .onSizeChanged { ukuranKanvas = it }
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (daftar.isEmpty()) {
-                        Text(
-                            "Kanvas kosong. Tambah komponen dari panel di bawah.",
-                            color = Color(0xFF8B96AB),
-                            fontSize = 14.sp
-                        )
-                    }
-                    for (k in daftar) {
-                        TampilKomponen(
-                            k = k,
-                            dipilih = k.id == terpilih,
-                            aksen = aksen,
-                            onPilih = { terpilih = k.id; tampilEdit = true }
-                        )
-                    }
+                if (daftar.isEmpty()) {
+                    Text(
+                        "Kanvas kosong. Tambah komponen dari panel di bawah.",
+                        color = Color(0xFF8B96AB),
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+                for (k in daftar) {
+                    TampilKomponen(
+                        k = k,
+                        dipilih = k.id == terpilih,
+                        aksen = aksen,
+                        onPilih = { terpilih = k.id; tampilEdit = true },
+                        onGeser = { dx, dy ->
+                            perbarui(k.id) { komp ->
+                                komp.copy(
+                                    posX = (komp.posX + dx).coerceIn(0f, (lebarKanvasDp - 48f).coerceAtLeast(0f)),
+                                    posY = (komp.posY + dy).coerceIn(0f, (tinggiKanvasDp - 48f).coerceAtLeast(0f))
+                                )
+                            }
+                        }
+                    )
                 }
             }
 
@@ -809,7 +845,9 @@ fun UIEditorApp() {
                     for (jenis in Jenis.values()) {
                         Button(
                             onClick = {
-                                val baru = komponenBaru(idBerikutnya, jenis, aksen)
+                                val posXBaru = 16f + (daftar.size % 4) * 24f
+                                val posYBaru = 16f + (daftar.size % 5) * 32f
+                                val baru = komponenBaru(idBerikutnya, jenis, aksen, posXBaru, posYBaru)
                                 idBerikutnya += 1
                                 daftar.add(baru)
                                 terpilih = baru.id
@@ -1071,13 +1109,33 @@ fun UIEditorApp() {
 }
 
 @Composable
-fun TampilKomponen(k: Komponen, dipilih: Boolean, aksen: Long, onPilih: () -> Unit) {
+fun TampilKomponen(k: Komponen, dipilih: Boolean, aksen: Long, onPilih: () -> Unit, onGeser: (Float, Float) -> Unit) {
     val bentuk = RoundedCornerShape(k.radius.dp)
     val lebar = if (k.lebarPenuh) Modifier.fillMaxWidth() else Modifier.fillMaxWidth(0.5f)
+    val density = LocalDensity.current
     val dasar = lebar
         .clip(bentuk)
         .background(Color(k.warnaLatar))
-        .clickable { onPilih() }
+        .offset { IntOffset(k.posX.dp.roundToPx(), k.posY.dp.roundToPx()) }
+        .pointerInput(k.id) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val mulaiDrag = awaitTouchSlopOrCancellation(down.id) { change, _ ->
+                    change.consume()
+                }
+                if (mulaiDrag != null) {
+                    drag(mulaiDrag.id) { change ->
+                        val delta = change.positionChange()
+                        change.consume()
+                        with(density) {
+                            onGeser(delta.x.toDp().value, delta.y.toDp().value)
+                        }
+                    }
+                } else {
+                    onPilih()
+                }
+            }
+        }
         .then(if (dipilih) Modifier.border(2.dp, Color(aksen), bentuk) else Modifier)
     when (k.jenis) {
         Jenis.TEKS -> {
