@@ -15,6 +15,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -815,7 +816,9 @@ fun UIEditorApp() {
                                 idBerikutnya += 1
                                 daftar.add(baru)
                                 terpilih = baru.id
-                            }
+                            },
+                            modifier = Modifier.height(32.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                         ) {
                             Text(
                                 when (jenis) {
@@ -825,7 +828,8 @@ fun UIEditorApp() {
                                     Jenis.KARTU -> "Kartu"
                                     Jenis.DAFTAR -> "Daftar"
                                     Jenis.INPUT -> "Input"
-                                }
+                                },
+                                fontSize = 12.sp
                             )
                         }
                     }
@@ -1152,7 +1156,7 @@ fun BarisWarna(pilihan: Long, onPilih: (Long) -> Unit) {
         for ((_, hex) in PALET) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
                     .background(Color(hex))
                     .border(
