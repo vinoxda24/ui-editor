@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,6 +90,12 @@ data class Komponen(
     val gradArah: String = "vertikal",
     val borderLebar: Int = 0,
     val borderWarna: Long = 0xFF3A4358L
+)
+
+fun komponenContoh(): List<Komponen> = listOf(
+    Komponen(1, Jenis.TEKS, "Judul Desain", 0xFF1E2433L, 0xFFFFFFFFL, 22f, 12, 8, true, 16f, 16f, gradAwal = 0xFF7C3AEDL, gradAkhir = 0xFF2563EBL, gradArah = "diagonal"),
+    Komponen(2, Jenis.TOMBOL, "Tombol Contoh", 0xFF7C3AEDL, 0xFFFFFFFFL, 16f, 16, 8, true, 16f, 96f),
+    Komponen(3, Jenis.KARTU, "Kartu Contoh", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 16, 8, true, 16f, 176f)
 )
 
 val PALET = listOf(
@@ -348,9 +355,21 @@ fun eksporXml(daftar: List<Komponen>, aksen: Long, latar: Long): String {
                 sb.append("        <TextView\n")
                 sb.append("            android:layout_width=\"wrap_content\"\n")
                 sb.append("            android:layout_height=\"wrap_content\"\n")
-                sb.append("            android:text=\"Isi kartu contoh.\"\n")
+                sb.append("            android:text=\"• Item 1\"\n")
                 sb.append("            android:textColor=\"").append(k.warnaTeks.keHex()).append("\"\n")
-                sb.append("            android:textSize=\"13sp\" />\n")
+                sb.append("            android:textSize=\"14sp\" />\n")
+                sb.append("        <TextView\n")
+                sb.append("            android:layout_width=\"wrap_content\"\n")
+                sb.append("            android:layout_height=\"wrap_content\"\n")
+                sb.append("            android:text=\"• Item 2\"\n")
+                sb.append("            android:textColor=\"").append(k.warnaTeks.keHex()).append("\"\n")
+                sb.append("            android:textSize=\"14sp\" />\n")
+                sb.append("        <TextView\n")
+                sb.append("            android:layout_width=\"wrap_content\"\n")
+                sb.append("            android:layout_height=\"wrap_content\"\n")
+                sb.append("            android:text=\"• Item 3\"\n")
+                sb.append("            android:textColor=\"").append(k.warnaTeks.keHex()).append("\"\n")
+                sb.append("            android:textSize=\"14sp\" />\n")
                 sb.append("    </LinearLayout>\n\n")
             }
             Jenis.DAFTAR -> {
@@ -470,7 +489,9 @@ fun eksporCompose(daftar: List<Komponen>, aksen: Long, latar: Long): String {
                 sb.append("                .padding(").append(k.padding).append(".dp)\n")
                 sb.append("        ) {\n")
                 sb.append("            Text(\"").append(k.teks.replace("\"", "\\\"")).append("\", color = Color(0xFF").append(teksHex).append("), fontSize = ").append(k.ukuranTeks.toInt()).append(".sp, fontWeight = FontWeight.Bold)\n")
-                sb.append("            Text(\"Isi kartu contoh.\", color = Color(0xFF").append(teksHex).append("), fontSize = 13.sp)\n")
+                sb.append("            Text(\"• Item 1\", color = Color(0xFF").append(teksHex).append("), fontSize = 14.sp)\n")
+                sb.append("            Text(\"• Item 2\", color = Color(0xFF").append(teksHex).append("), fontSize = 14.sp)\n")
+                sb.append("            Text(\"• Item 3\", color = Color(0xFF").append(teksHex).append("), fontSize = 14.sp)\n")
                 sb.append("        }\n")
             }
             Jenis.DAFTAR -> {
@@ -585,7 +606,9 @@ fun eksporHtml(daftar: List<Komponen>, aksen: Long, latar: Long): String {
             Jenis.KARTU -> {
                 sb.append("<div class=\"el\"$atribut style=\"$gaya\">")
                 sb.append("<div style=\"font-weight:bold\">${escapeXml(k.teks)}</div>")
-                sb.append("<div style=\"opacity:.7;font-size:13px;margin-top:4px\">Isi kartu contoh.</div></div>\n")
+                sb.append("<div style=\"font-size:14px;margin-top:6px\">• Item 1</div>")
+                sb.append("<div style=\"font-size:14px;margin-top:6px\">• Item 2</div>")
+                sb.append("<div style=\"font-size:14px;margin-top:6px\">• Item 3</div></div>\n")
             }
             Jenis.DAFTAR -> {
                 sb.append("<div class=\"el\"$atribut style=\"$gaya\">")
@@ -972,12 +995,15 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun UIEditorApp() {
     val context = LocalContext.current
-    val daftar = remember {
-        mutableStateListOf(
-            Komponen(1, Jenis.TEKS, "Selamat datang di UI Editor", 0xFF1E2433L, 0xFFE9EDF5L, 18f, 12, 8, true, 16f, 16f),
-            Komponen(2, Jenis.TOMBOL, "Tombol Contoh", 0xFF7C3AEDL, 0xFFFFFFFFL, 16f, 16, 8, true, 16f, 76f),
-            Komponen(3, Jenis.KARTU, "Kartu Contoh", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 16, 8, true, 16f, 136f)
-        )
+    val daftar = remember { mutableStateListOf<Komponen>() }
+    // Komponen contoh hanya sekali: saat pertama dibuka dan daftar masih kosong.
+    // Setelah Bos menghapus semuanya dengan sengaja, contoh tidak muncul lagi.
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("ui_editor", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("contoh_sudah_ditampilkan", false) && daftar.isEmpty()) {
+            daftar.addAll(komponenContoh())
+            prefs.edit().putBoolean("contoh_sudah_ditampilkan", true).apply()
+        }
     }
     var terpilih by remember { mutableStateOf<Long?>(null) }
     var aksen by remember { mutableStateOf(0xFF7C3AEDL) }
@@ -1482,8 +1508,20 @@ fun TampilKomponen(k: Komponen, dipilih: Boolean, aksen: Long, onPilih: () -> Un
         Jenis.KARTU -> {
             Column(dasar.padding(k.padding.dp)) {
                 Text(k.teks, color = Color(k.warnaTeks), fontSize = k.ukuranTeks.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(4.dp))
-                Text("Isi kartu contoh. Ketuk untuk mengedit.", color = Color(k.warnaTeks).copy(alpha = 0.7f), fontSize = 13.sp)
+                Spacer(Modifier.height(6.dp))
+                for (i in 1..3) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color(aksen))
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Item $i", color = Color(k.warnaTeks), fontSize = 14.sp)
+                    }
+                    if (i < 3) Spacer(Modifier.height(6.dp))
+                }
             }
         }
         Jenis.DAFTAR -> {
