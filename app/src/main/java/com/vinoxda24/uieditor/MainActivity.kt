@@ -106,6 +106,13 @@ fun escapeXml(s: String): String = s
     .replace("\"", "&quot;")
     .replace("'", "&apos;")
 
+fun unescapeHtml(s: String): String = s
+    .replace("&quot;", "\"")
+    .replace("&apos;", "'")
+    .replace("&lt;", "<")
+    .replace("&gt;", ">")
+    .replace("&amp;", "&")
+
 fun salin(context: Context, label: String, teks: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText(label, teks))
@@ -346,6 +353,107 @@ fun eksporJson(daftar: List<Komponen>, aksen: Long, latar: Long): String {
     }
     root.put("komponen", arr)
     return root.toString(2)
+}
+
+fun eksporHtml(daftar: List<Komponen>, aksen: Long, latar: Long): String {
+    val sb = StringBuilder()
+    sb.append("<!DOCTYPE html>\n<html lang=\"id\">\n<head>\n<meta charset=\"utf-8\">\n")
+    sb.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
+    sb.append("<title>Desain UI Editor</title>\n<style>\n")
+    sb.append("body{margin:0;background:").append(latar.keHex()).append(";font-family:system-ui,-apple-system,sans-serif}\n")
+    sb.append(".wrap{max-width:480px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}\n")
+    sb.append(".el{box-sizing:border-box}\n")
+    sb.append("</style>\n</head>\n<body>\n")
+    sb.append("<div class=\"wrap\" data-aksen=\"").append(aksen.keHex())
+        .append("\" data-latar=\"").append(latar.keHex()).append("\">\n")
+    for (k in daftar) {
+        val lebar = if (k.lebarPenuh) "penuh" else "setengah"
+        val lebarCss = if (k.lebarPenuh) "100%" else "50%"
+        val gaya = "background:${k.warnaLatar.keHex()};color:${k.warnaTeks.keHex()};" +
+            "font-size:${k.ukuranTeks.toInt()}px;border-radius:${k.radius}px;" +
+            "padding:${k.padding}px;width:$lebarCss"
+        val atribut = " data-jenis=\"${k.jenis.name}\"" +
+            " data-teks=\"${escapeXml(k.teks)}\"" +
+            " data-warna-latar=\"${k.warnaLatar.keHex()}\"" +
+            " data-warna-teks=\"${k.warnaTeks.keHex()}\"" +
+            " data-warna=\"${k.warnaLatar.keHex()}\"" +
+            " data-ukuran=\"${k.ukuranTeks.toInt()}\"" +
+            " data-radius=\"${k.radius}\"" +
+            " data-padding=\"${k.padding}\"" +
+            " data-lebar=\"$lebar\""
+        when (k.jenis) {
+            Jenis.TEKS -> {
+                sb.append("<div class=\"el\"$atribut style=\"$gaya\">${escapeXml(k.teks)}</div>\n")
+            }
+            Jenis.TOMBOL -> {
+                sb.append("<button class=\"el\"$atribut style=\"$gaya;border:0;text-align:center;font-weight:bold;cursor:pointer\">${escapeXml(k.teks)}</button>\n")
+            }
+            Jenis.GAMBAR -> {
+                sb.append("<div class=\"el\"$atribut style=\"$gaya;height:140px;display:flex;align-items:center;justify-content:center;text-align:center\">${escapeXml(k.teks)}</div>\n")
+            }
+            Jenis.KARTU -> {
+                sb.append("<div class=\"el\"$atribut style=\"$gaya\">")
+                sb.append("<div style=\"font-weight:bold\">${escapeXml(k.teks)}</div>")
+                sb.append("<div style=\"opacity:.7;font-size:13px;margin-top:4px\">Isi kartu contoh.</div></div>\n")
+            }
+            Jenis.DAFTAR -> {
+                sb.append("<div class=\"el\"$atribut style=\"$gaya\">")
+                sb.append("<div style=\"font-weight:bold\">${escapeXml(k.teks)}</div>")
+                for (i in 1..3) {
+                    sb.append("<div style=\"margin-top:8px\">Item $i<br><span style=\"opacity:.7;font-size:12px\">Deskripsi item $i</span></div>")
+                }
+                sb.append("</div>\n")
+            }
+            Jenis.INPUT -> {
+                sb.append("<input class=\"el\" type=\"text\" placeholder=\"${escapeXml(k.teks)}\"$atribut style=\"$gaya;border:1px solid #3A4358\">\n")
+            }
+        }
+    }
+    sb.append("</div>\n</body>\n</html>\n")
+    return sb.toString()
+}
+
+fun imporHtml(teks: String, idAwal: Long): DesainImpor? {
+    return try {
+        val aksen = Regex("data-aksen=\"([^\"]*)\"").find(teks)?.groupValues?.get(1)
+            ?.let { parseHex(it) } ?: 0xFF7C3AEDL
+        val latar = Regex("data-latar=\"([^\"]*)\"").find(teks)?.groupValues?.get(1)
+            ?.let { parseHex(it) } ?: 0xFF11141BL
+        val tagRegex = Regex("<\\w+[^>]*data-jenis=\"([^\"]+)\"[^>]*>")
+        val list = mutableListOf<Komponen>()
+        var id = idAwal
+        for (m in tagRegex.findAll(teks)) {
+            val tag = m.value
+            fun attr(nama: String): String? {
+                val r = Regex("$nama=\"([^\"]*)\"").find(tag)
+                return r?.groupValues?.get(1)
+            }
+            val jenis = try {
+                Jenis.valueOf(attr("data-jenis") ?: "TEKS")
+            } catch (e: Exception) {
+                Jenis.TEKS
+            }
+            val warnaLatar = attr("data-warna-latar")?.let { parseHex(it) }
+                ?: attr("data-warna")?.let { parseHex(it) }
+                ?: 0xFF1E2433L
+            list.add(
+                Komponen(
+                    id = id++,
+                    jenis = jenis,
+                    teks = unescapeHtml(attr("data-teks") ?: ""),
+                    warnaLatar = warnaLatar,
+                    warnaTeks = attr("data-warna-teks")?.let { parseHex(it) } ?: 0xFFE9EDF5L,
+                    ukuranTeks = attr("data-ukuran")?.toFloatOrNull() ?: 16f,
+                    radius = attr("data-radius")?.toIntOrNull() ?: 12,
+                    padding = attr("data-padding")?.toIntOrNull() ?: 12,
+                    lebarPenuh = (attr("data-lebar") ?: "penuh") != "setengah"
+                )
+            )
+        }
+        if (list.isEmpty()) null else DesainImpor(list, aksen, latar)
+    } catch (e: Exception) {
+        null
+    }
 }
 
 data class DesainImpor(val komponen: List<Komponen>, val aksen: Long, val latar: Long)
@@ -681,6 +789,20 @@ fun UIEditorApp() {
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Salin JSON") }
+                            Button(
+                                onClick = {
+                                    salin(context, "HTML desain", eksporHtml(daftar, aksen, latarKanvas))
+                                    tampilEkspor = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Salin HTML") }
+                            Button(
+                                onClick = {
+                                    bagikan(context, "Desain HTML — UI Editor", eksporHtml(daftar, aksen, latarKanvas))
+                                    tampilEkspor = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Bagikan HTML") }
                         }
                     },
                     confirmButton = {},
@@ -698,7 +820,7 @@ fun UIEditorApp() {
                     text = {
                         Column {
                             Text(
-                                "Tempel JSON desain hasil ekspor (Salin JSON).",
+                                "Tempel JSON desain (Salin JSON) atau HTML hasil ekspor (Salin HTML). Terdeteksi otomatis.",
                                 color = Color(0xFF8B96AB),
                                 fontSize = 12.sp
                             )
@@ -706,7 +828,7 @@ fun UIEditorApp() {
                             OutlinedTextField(
                                 value = teksImpor,
                                 onValueChange = { teksImpor = it },
-                                placeholder = { Text("{\"versi\": 1, ...}") },
+                                placeholder = { Text("{\"versi\": 1, ...} atau <!DOCTYPE html>...") },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(180.dp),
@@ -717,9 +839,22 @@ fun UIEditorApp() {
                     confirmButton = {
                         TextButton(
                             onClick = {
-                                val hasil = imporJson(teksImpor, idBerikutnya)
+                                val tempel = teksImpor.trim()
+                                val hasil: DesainImpor?
+                                val pesanGagal: String
+                                if (tempel.startsWith("<")) {
+                                    if (!tempel.contains("data-jenis")) {
+                                        Toast.makeText(context, "HTML tidak dikenali", Toast.LENGTH_SHORT).show()
+                                        return@TextButton
+                                    }
+                                    hasil = imporHtml(tempel, idBerikutnya)
+                                    pesanGagal = "HTML tidak dikenali"
+                                } else {
+                                    hasil = imporJson(tempel, idBerikutnya)
+                                    pesanGagal = "JSON tidak valid"
+                                }
                                 if (hasil == null) {
-                                    Toast.makeText(context, "JSON tidak valid", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, pesanGagal, Toast.LENGTH_SHORT).show()
                                 } else {
                                     daftar.clear()
                                     daftar.addAll(hasil.komponen)
