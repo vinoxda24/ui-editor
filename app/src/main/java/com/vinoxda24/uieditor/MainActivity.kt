@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -413,7 +415,219 @@ fun eksporHtml(daftar: List<Komponen>, aksen: Long, latar: Long): String {
     return sb.toString()
 }
 
+// ---------- Impor HTML ----------
+// Jalur cepat: HTML hasil ekspor app ini (punya data-jenis).
+// Fallback generik: HTML biasa apa pun dipetakan elemennya ke komponen.
+
 fun imporHtml(teks: String, idAwal: Long): DesainImpor? {
+    return try {
+        if (teks.contains("data-jenis")) imporHtmlCepat(teks, idAwal)
+        else imporHtmlGenerik(teks, idAwal)
+    } catch (e: Exception) {
+        null
+    }
+}
+
+private val WARNA_NAMA = mapOf(
+    "black" to 0xFF000000L, "white" to 0xFFFFFFFFL, "red" to 0xFFDC2626L,
+    "green" to 0xFF16A34AL, "blue" to 0xFF2563EBL, "yellow" to 0xFFEAB308L,
+    "orange" to 0xFFEA580CL, "purple" to 0xFF7C3AEDL, "pink" to 0xFFEC4899L,
+    "gray" to 0xFF808080L, "grey" to 0xFF808080L, "cyan" to 0xFF06B6D4L,
+    "teal" to 0xFF0D9488L, "transparent" to 0x00000000L
+)
+
+fun parseWarnaCss(nilai: String?): Long? {
+    if (nilai == null) return null
+    val t = nilai.trim().lowercase()
+    if (t.isEmpty() || t == "none" || t == "inherit") return null
+    if (t.startsWith("#")) {
+        if (t.length == 4) {
+            val r = t[1]; val g = t[2]; val b = t[3]
+            return parseHex("#$r$r$g$g$b$b")
+        }
+        return parseHex(t)
+    }
+    WARNA_NAMA[t]?.let { return it }
+    val rgb = Regex("""rgba?\(([^)]+)\)""").find(t)
+    if (rgb != null) {
+        val bagian = rgb.groupValues[1].split(",").map { it.trim() }
+        if (bagian.size >= 3) {
+            val r = bagian[0].toIntOrNull() ?: return null
+            val g = bagian[1].toIntOrNull() ?: return null
+            val b = bagian[2].toIntOrNull() ?: return null
+            return 0xFF000000L or (r.toLong() shl 16) or (g.toLong() shl 8) or b.toLong()
+        }
+    }
+    val tokenHex = Regex("""#[0-9a-f]{3,8}""").find(t)?.value
+    if (tokenHex != null) return parseWarnaCss(tokenHex)
+    return null
+}
+
+fun parsePxCss(nilai: String?): Int? {
+    if (nilai == null) return null
+    val t = nilai.trim().lowercase().removeSuffix("px").trim()
+    return t.toFloatOrNull()?.toInt()
+}
+
+fun parseGayaCss(style: String?): Map<String, String> {
+    val hasil = mutableMapOf<String, String>()
+    if (style == null) return hasil
+    for (bagian in style.split(";")) {
+        val i = bagian.indexOf(":")
+        if (i > 0) {
+            val kunci = bagian.substring(0, i).trim().lowercase()
+            val nilai = bagian.substring(i + 1).trim()
+            if (kunci.isNotEmpty() && nilai.isNotEmpty()) hasil[kunci] = nilai
+        }
+    }
+    return hasil
+}
+
+fun attrTag(tagHtml: String, nama: String): String? {
+    val r = Regex("""$nama\s*=\s*"([^"]*)"|$nama\s*=\s*'([^']*)'""").find(tagHtml) ?: return null
+    val v = r.groupValues[1].ifEmpty { r.groupValues[2] }
+    return v.ifEmpty { null }
+}
+
+fun bersihTeksHtml(s: String): String {
+    var t = s.replace(Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL), " ")
+    t = t.replace(Regex("""<[^>]+>"""), " ")
+    t = unescapeHtml(t)
+    t = Regex("""&#x([0-9a-fA-F]+);""").replace(t) {
+        val kode = it.groupValues[1].toIntOrNull(16) ?: return@replace it.value
+        try { kode.toChar().toString() } catch (e: Exception) { "" }
+    }
+    t = Regex("""&#([0-9]+);""").replace(t) {
+        val kode = it.groupValues[1].toIntOrNull() ?: return@replace it.value
+        try { kode.toChar().toString() } catch (e: Exception) { "" }
+    }
+    return t.replace(Regex("""\s+"""), " ").trim()
+}
+
+fun komponenDariGaya(id: Long, jenis: Jenis, teks: String, gaya: Map<String, String>): Komponen {
+    val latar = parseWarnaCss(gaya["background-color"]) ?: parseWarnaCss(gaya["background"]) ?: 0xFF1E2433L
+    val warnaTeks = parseWarnaCss(gaya["color"]) ?: 0xFFE9EDF5L
+    val ukuran = (parsePxCss(gaya["font-size"])?.toFloat() ?: 16f).coerceIn(10f, 28f)
+    val radius = (parsePxCss(gaya["border-radius"]) ?: 12).coerceIn(0, 28)
+    val padding = (parsePxCss(gaya["padding"]) ?: 12).coerceIn(0, 24)
+    val lebar = gaya["width"]?.trim()?.lowercase()
+    val penuh = lebar == null || lebar == "100%" || lebar == "auto"
+    return Komponen(id, jenis, teks, latar, warnaTeks, ukuran, radius, padding, penuh)
+}
+
+fun imporHtmlGenerik(teks: String, idAwal: Long): DesainImpor? {
+    var html = teks
+    html = html.replace(Regex("""<head[\s>].*?</head>""", RegexOption.DOT_MATCHES_ALL), " ")
+    html = html.replace(Regex("""<style[\s>].*?</style>""", RegexOption.DOT_MATCHES_ALL), " ")
+    html = html.replace(Regex("""<script[\s>].*?</script>""", RegexOption.DOT_MATCHES_ALL), " ")
+    html = html.replace(Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL), " ")
+
+    val lewatiTag = setOf("html", "body", "head", "style", "script", "meta", "link", "title", "svg", "noscript", "template")
+    val voidTag = setOf("img", "input", "br", "hr", "meta", "link", "area", "base", "col", "embed", "source", "track", "wbr")
+    val teksTag = setOf("h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "div", "a", "label", "td", "th", "blockquote", "figcaption", "small", "strong", "em", "b", "i")
+
+    class Frame(val tag: String, val gaya: Map<String, String>, val lewati: Boolean) {
+        val teks = StringBuilder()
+        val itemDaftar = mutableListOf<String>()
+    }
+
+    val list = mutableListOf<Komponen>()
+    var id = idAwal
+    var terpotong = false
+    var latarGlobal = 0xFF11141BL
+    var aksenGlobal: Long? = null
+
+    fun tambah(jenis: Jenis, teksKomponen: String, gaya: Map<String, String>) {
+        if (list.size >= 40) { terpotong = true; return }
+        val t = teksKomponen.trim()
+        if (t.isEmpty() && jenis != Jenis.GAMBAR) return
+        val k = komponenDariGaya(id++, jenis, t, gaya)
+        list.add(k)
+        if (jenis == Jenis.TOMBOL && aksenGlobal == null) aksenGlobal = k.warnaLatar
+    }
+
+    Regex("""<body[^>]*>""").find(html)?.value?.let { tagBody ->
+        val gaya = parseGayaCss(attrTag(tagBody, "style"))
+        val latarBody = parseWarnaCss(gaya["background-color"]) ?: parseWarnaCss(gaya["background"])
+        if (latarBody != null) latarGlobal = latarBody
+    }
+
+    val tokenRegex = Regex("""<[^>]*>|[^<]+""")
+    val stack = ArrayDeque<Frame>()
+    for (tok in tokenRegex.findAll(html)) {
+        if (terpotong) break
+        val s = tok.value
+        if (s.startsWith("<")) {
+            if (s.startsWith("</")) {
+                val nama = Regex("""</\s*([a-zA-Z][a-zA-Z0-9]*)""").find(s)?.groupValues?.get(1)?.lowercase() ?: continue
+                var frame: Frame? = null
+                while (stack.isNotEmpty()) {
+                    val f = stack.removeLast()
+                    if (f.tag == nama) { frame = f; break }
+                }
+                if (frame == null || frame.lewati) continue
+                val teksLangsung = bersihTeksHtml(frame.teks.toString())
+                when (frame.tag) {
+                    "ul", "ol" -> {
+                        if (frame.itemDaftar.isNotEmpty()) {
+                            tambah(Jenis.DAFTAR, frame.itemDaftar.first(), frame.gaya)
+                        }
+                    }
+                    "li" -> {
+                        val induk = stack.lastOrNull { it.tag == "ul" || it.tag == "ol" }
+                        if (induk != null) {
+                            if (teksLangsung.isNotEmpty()) induk.itemDaftar.add(teksLangsung)
+                        } else if (teksLangsung.isNotEmpty()) {
+                            tambah(Jenis.TEKS, teksLangsung, frame.gaya)
+                        }
+                    }
+                    "button" -> {
+                        if (teksLangsung.isNotEmpty()) tambah(Jenis.TOMBOL, teksLangsung, frame.gaya)
+                    }
+                    in teksTag -> {
+                        if (teksLangsung.isNotEmpty()) tambah(Jenis.TEKS, teksLangsung, frame.gaya)
+                    }
+                }
+            } else if (s.startsWith("<!") || s.startsWith("<?")) {
+                continue
+            } else {
+                val mNama = Regex("""<\s*([a-zA-Z][a-zA-Z0-9]*)""").find(s) ?: continue
+                val nama = mNama.groupValues[1].lowercase()
+                val selfClose = s.trimEnd().endsWith("/>") || nama in voidTag
+                val gaya = parseGayaCss(attrTag(s, "style"))
+                val sembunyi = gaya["display"] == "none" || gaya["visibility"] == "hidden"
+                val lewatiEfektif = nama in lewatiTag || sembunyi || stack.any { it.lewati }
+                when (nama) {
+                    "img" -> {
+                        if (!lewatiEfektif) {
+                            val alt = attrTag(s, "alt")
+                                ?: attrTag(s, "src")?.substringAfterLast("/")?.takeIf { it.isNotEmpty() }
+                                ?: "Gambar"
+                            tambah(Jenis.GAMBAR, alt, gaya)
+                        }
+                    }
+                    "input", "textarea", "select" -> {
+                        if (!lewatiEfektif) {
+                            val teksIn = attrTag(s, "placeholder") ?: attrTag(s, "value") ?: "Input"
+                            tambah(Jenis.INPUT, teksIn, gaya)
+                        }
+                    }
+                    else -> {
+                        if (!selfClose) stack.addLast(Frame(nama, gaya, lewatiEfektif))
+                    }
+                }
+            }
+        } else {
+            val atas = stack.lastOrNull() ?: continue
+            if (atas.lewati) continue
+            atas.teks.append(s)
+        }
+    }
+    if (list.isEmpty()) return null
+    return DesainImpor(list, aksenGlobal ?: 0xFF7C3AEDL, latarGlobal, terpotong)
+}
+
+fun imporHtmlCepat(teks: String, idAwal: Long): DesainImpor? {
     return try {
         val aksen = Regex("data-aksen=\"([^\"]*)\"").find(teks)?.groupValues?.get(1)
             ?.let { parseHex(it) } ?: 0xFF7C3AEDL
@@ -456,7 +670,7 @@ fun imporHtml(teks: String, idAwal: Long): DesainImpor? {
     }
 }
 
-data class DesainImpor(val komponen: List<Komponen>, val aksen: Long, val latar: Long)
+data class DesainImpor(val komponen: List<Komponen>, val aksen: Long, val latar: Long, val terpotong: Boolean = false)
 
 fun imporJson(teks: String, idAwal: Long): DesainImpor? {
     return try {
@@ -557,6 +771,14 @@ fun UIEditorApp() {
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = "Logo UI Editor",
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text("UI Editor", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text("Rancang layout Android dari nol", color = Color(0xFF8B96AB), fontSize = 12.sp)
@@ -820,7 +1042,7 @@ fun UIEditorApp() {
                     text = {
                         Column {
                             Text(
-                                "Tempel JSON desain (Salin JSON) atau HTML hasil ekspor (Salin HTML). Terdeteksi otomatis.",
+                                "Tempel JSON desain, HTML hasil ekspor, atau HTML apa pun. Terdeteksi otomatis.",
                                 color = Color(0xFF8B96AB),
                                 fontSize = 12.sp
                             )
@@ -843,10 +1065,6 @@ fun UIEditorApp() {
                                 val hasil: DesainImpor?
                                 val pesanGagal: String
                                 if (tempel.startsWith("<")) {
-                                    if (!tempel.contains("data-jenis")) {
-                                        Toast.makeText(context, "HTML tidak dikenali", Toast.LENGTH_SHORT).show()
-                                        return@TextButton
-                                    }
                                     hasil = imporHtml(tempel, idBerikutnya)
                                     pesanGagal = "HTML tidak dikenali"
                                 } else {
@@ -864,7 +1082,13 @@ fun UIEditorApp() {
                                     terpilih = null
                                     teksImpor = ""
                                     tampilImpor = false
-                                    Toast.makeText(context, "Desain dimuat", Toast.LENGTH_SHORT).show()
+                                    val pesanSukses = if (tempel.startsWith("<")) {
+                                        if (hasil.terpotong) "Dimuat 40 komponen pertama"
+                                        else "HTML dimuat: ${hasil.komponen.size} komponen"
+                                    } else {
+                                        "Desain dimuat"
+                                    }
+                                    Toast.makeText(context, pesanSukses, Toast.LENGTH_SHORT).show()
                                 }
                             }
                         ) { Text("Muat") }
