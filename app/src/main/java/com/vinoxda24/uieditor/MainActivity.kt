@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -779,6 +781,59 @@ fun UIEditorApp() {
 
     val terpilihKomponen = daftar.firstOrNull { it.id == terpilih }
 
+    fun jalankanImpor(teks: String) {
+        val tempel = teks.trim()
+        if (tempel.isEmpty()) {
+            Toast.makeText(context, "Tempel dulu isi file atau pilih file", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val hasil: DesainImpor?
+        val pesanGagal: String
+        if (tempel.startsWith("<")) {
+            hasil = imporHtml(tempel, idBerikutnya)
+            pesanGagal = "Tidak ada elemen yang bisa dibaca \u2014 tempel file HTML lengkapnya atau pakai Pilih file"
+        } else if (tempel.startsWith("{")) {
+            hasil = imporJson(tempel, idBerikutnya)
+            pesanGagal = "JSON tidak valid"
+        } else {
+            hasil = null
+            pesanGagal = "Tidak ada elemen yang bisa dibaca \u2014 tempel file HTML lengkapnya atau pakai Pilih file"
+        }
+        if (hasil == null) {
+            Toast.makeText(context, pesanGagal, Toast.LENGTH_SHORT).show()
+        } else {
+            daftar.clear()
+            daftar.addAll(hasil.komponen)
+            idBerikutnya += hasil.komponen.size + 1
+            aksen = hasil.aksen
+            latarKanvas = hasil.latar
+            terpilih = null
+            teksImpor = ""
+            tampilImpor = false
+            val pesanSukses = if (tempel.startsWith("<")) {
+                if (hasil.terpotong) "Dimuat 40 komponen pertama"
+                else "HTML dimuat: ${hasil.komponen.size} komponen"
+            } else {
+                "Desain dimuat"
+            }
+            Toast.makeText(context, pesanSukses, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val pilihFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val isi = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+            if (isi.isBlank()) {
+                Toast.makeText(context, "File kosong", Toast.LENGTH_SHORT).show()
+            } else {
+                jalankanImpor(isi)
+            }
+        } catch (e: Exception) {
+            Toast.makeText(context, "Gagal membaca file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Color(aksen),
@@ -1053,6 +1108,11 @@ fun UIEditorApp() {
                                 fontSize = 12.sp
                             )
                             Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = { pilihFile.launch("*/*") },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Pilih file") }
+                            Spacer(Modifier.height(8.dp))
                             OutlinedTextField(
                                 value = teksImpor,
                                 onValueChange = { teksImpor = it },
@@ -1066,37 +1126,7 @@ fun UIEditorApp() {
                     },
                     confirmButton = {
                         TextButton(
-                            onClick = {
-                                val tempel = teksImpor.trim()
-                                val hasil: DesainImpor?
-                                val pesanGagal: String
-                                if (tempel.startsWith("<")) {
-                                    hasil = imporHtml(tempel, idBerikutnya)
-                                    pesanGagal = "HTML tidak dikenali"
-                                } else {
-                                    hasil = imporJson(tempel, idBerikutnya)
-                                    pesanGagal = "JSON tidak valid"
-                                }
-                                if (hasil == null) {
-                                    Toast.makeText(context, pesanGagal, Toast.LENGTH_SHORT).show()
-                                } else {
-                                    daftar.clear()
-                                    daftar.addAll(hasil.komponen)
-                                    idBerikutnya += hasil.komponen.size + 1
-                                    aksen = hasil.aksen
-                                    latarKanvas = hasil.latar
-                                    terpilih = null
-                                    teksImpor = ""
-                                    tampilImpor = false
-                                    val pesanSukses = if (tempel.startsWith("<")) {
-                                        if (hasil.terpotong) "Dimuat 40 komponen pertama"
-                                        else "HTML dimuat: ${hasil.komponen.size} komponen"
-                                    } else {
-                                        "Desain dimuat"
-                                    }
-                                    Toast.makeText(context, pesanSukses, Toast.LENGTH_SHORT).show()
-                                }
-                            }
+                            onClick = { jalankanImpor(teksImpor) }
                         ) { Text("Muat") }
                     },
                     dismissButton = {
