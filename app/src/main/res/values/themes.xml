@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.UIEditor" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/latar_app</item>
+        <item name="android:statusBarColor">@color/latar_app</item>
+        <item name="android:navigationBarColor">@color/latar_app</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <color name="latar_app">#0B0E13</color>
+    <color name="ic_launcher_background">#171C28</color>
+</resources>

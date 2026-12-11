@@ -1,0 +1,714 @@
+package com.vinoxda24.uieditor
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+enum class Jenis { TEKS, TOMBOL, GAMBAR, KARTU, DAFTAR, INPUT }
+
+data class Komponen(
+    val id: Long,
+    val jenis: Jenis,
+    val teks: String,
+    val warnaLatar: Long,
+    val warnaTeks: Long,
+    val ukuranTeks: Float,
+    val radius: Int,
+    val padding: Int,
+    val lebarPenuh: Boolean
+)
+
+val PALET = listOf(
+    "Putih" to 0xFFFFFFFFL,
+    "Hitam" to 0xFF12141AL,
+    "Abu Gelap" to 0xFF1E2433L,
+    "Abu" to 0xFF2A3145L,
+    "Ungu" to 0xFF7C3AEDL,
+    "Biru" to 0xFF2563EBL,
+    "Teal" to 0xFF0D9488L,
+    "Hijau" to 0xFF16A34AL,
+    "Kuning" to 0xFFEAB308L,
+    "Oranye" to 0xFFEA580CL,
+    "Merah" to 0xFFDC2626L,
+    "Pink" to 0xFFEC4899L,
+    "Cyan" to 0xFF06B6D4L,
+    "Emas" to 0xFFF6B531L
+)
+
+fun Long.keHex(): String = "#%06X".format((this and 0xFFFFFFL).toInt())
+
+fun parseHex(s: String): Long? {
+    val t = s.trim().removePrefix("#")
+    return try {
+        when (t.length) {
+            6 -> 0xFF000000L or t.toLong(16)
+            8 -> t.toLong(16)
+            else -> null
+        }
+    } catch (e: Exception) {
+        null
+    }
+}
+
+fun escapeXml(s: String): String = s
+    .replace("&", "&amp;")
+    .replace("<", "&lt;")
+    .replace(">", "&gt;")
+    .replace("\"", "&quot;")
+    .replace("'", "&apos;")
+
+fun salin(context: Context, label: String, teks: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText(label, teks))
+    Toast.makeText(context, "$label disalin", Toast.LENGTH_SHORT).show()
+}
+
+fun bagikan(context: Context, judul: String, teks: String) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, judul)
+        putExtra(Intent.EXTRA_TEXT, teks)
+    }
+    context.startActivity(Intent.createChooser(intent, judul))
+}
+
+fun komponenBaru(id: Long, jenis: Jenis, aksen: Long): Komponen = when (jenis) {
+    Jenis.TEKS -> Komponen(id, jenis, "Teks baru", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 12, 12, true)
+    Jenis.TOMBOL -> Komponen(id, jenis, "Tombol", aksen, 0xFFFFFFFFL, 16f, 24, 12, true)
+    Jenis.GAMBAR -> Komponen(id, jenis, "Gambar (placeholder)", 0xFF2A3145L, 0xFF8B96ABL, 14f, 12, 0, true)
+    Jenis.KARTU -> Komponen(id, jenis, "Judul Kartu", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 16, 16, true)
+    Jenis.DAFTAR -> Komponen(id, jenis, "Daftar", 0xFF1E2433L, 0xFFE9EDF5L, 15f, 12, 12, true)
+    Jenis.INPUT -> Komponen(id, jenis, "Tulis di sini...", 0xFF1E2433L, 0xFFE9EDF5L, 15f, 12, 12, true)
+}
+
+fun eksporXml(daftar: List<Komponen>, aksen: Long, latar: Long): String {
+    val sb = StringBuilder()
+    sb.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
+    sb.append("<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n")
+    sb.append("    android:layout_width=\"match_parent\"\n")
+    sb.append("    android:layout_height=\"match_parent\"\n")
+    sb.append("    android:orientation=\"vertical\"\n")
+    sb.append("    android:background=\"").append(latar.keHex()).append("\"\n")
+    sb.append("    android:padding=\"16dp\">\n\n")
+    for (k in daftar) {
+        val lebar = if (k.lebarPenuh) "match_parent" else "wrap_content"
+        val pad = "        android:padding=\"${k.padding}dp\"\n"
+        when (k.jenis) {
+            Jenis.TEKS -> {
+                sb.append("    <TextView\n")
+                sb.append("        android:layout_width=\"$lebar\"\n")
+                sb.append("        android:layout_height=\"wrap_content\"\n")
+                sb.append("        android:text=\"").append(escapeXml(k.teks)).append("\"\n")
+                sb.append("        android:textColor=\"").append(k.warnaTeks.keHex()).append("\"\n")
+                sb.append("        android:textSize=\"").append(k.ukuranTeks.toInt()).append("sp\"\n")
+                sb.append("        android:background=\"").append(k.warnaLatar.keHex()).append("\"\n")
+                sb.append(pad)
+                sb.append("        android:layout_marginBottom=\"12dp\" />\n\n")
+            }
+            Jenis.TOMBOL -> {
+                sb.append("    <Button\n")
+                sb.append("        android:layout_width=\"$lebar\"\n")
+                sb.append("        android:layout_height=\"wrap_content\"\n")
+                sb.append("        android:text=\"").append(escapeXml(k.teks)).append("\"\n")
+                sb.append("        android:textColor=\"").append(k.warnaTeks.keHex()).append("\"\n")
+                sb.append("        android:textSize=\"").append(k.ukuranTeks.toInt()).append("sp\"\n")
+                sb.append("        android:backgroundTint=\"").append(k.warnaLatar.keHex()).append("\"\n")
+                sb.append("        android:layout_marginBottom=\"12dp\" />\n\n")
+            }
+            Jenis.GAMBAR -> {
+                sb.append("    <ImageView\n")
+                sb.append("        android:layout_width=\"$lebar\"\n")
+                sb.append("        android:layout_height=\"140dp\"\n")
+                sb.append("        android:src=\"@drawable/placeholder\"\n")
+                sb.append("        android:scaleType=\"centerCrop\"\n")
+                sb.append("        android:background=\"").append(k.warnaLatar.keHex()).append("\"\n")
+                sb.append("        android:contentDescription=\"").append(escapeXml(k.teks)).append("\"\n")
+                sb.append("        android:layout_marginBottom=\"12dp\" />\n\n")
+            }
+            Jenis.KARTU -> {
+                sb.append("    <LinearLayout\n")
+                sb.append("        android:layout_width=\"$lebar\"\n")
+                sb.append("        android:layout_height=\"wrap_content\"\n")
+                sb.append("        android:orientation=\"vertical\"\n")
+                sb.append("        android:background=\"").append(k.warnaLatar.keHex()).append("\"\n")
+                sb.append(pad)
+                sb.append("        android:layout_marginBottom=\"12dp\">\n")
+                sb.append("        <TextView\n")
+                sb.append("            android:layout_width=\"wrap_content\"\n")
+                sb.append("            android:layout_height=\"wrap_content\"\n")
+                sb.append("            android:text=\"").append(escapeXml(k.teks)).append("\"\n")
+                sb.append("            android:textColor=\"").append(k.warnaTeks.keHex()).append("\"\n")
+                sb.append("            android:textSize=\"").append(k.ukuranTeks.toInt()).append("sp\"\n")
+                sb.append("            android:textStyle=\"bold\" />\n")
+                sb.append("        <TextView\n")
+                sb.append("            android:layout_width=\"wrap_content\"\n")
+                sb.append("            android:layout_height=\"wrap_content\"\n")
+                sb.append("            android:text=\"Isi kartu contoh.\"\n")
+                sb.append("            android:textColor=\"").append(k.warnaTeks.keHex()).append("\"\n")
+                sb.append("            android:textSize=\"13sp\" />\n")
+                sb.append("    </LinearLayout>\n\n")
+            }
+            Jenis.DAFTAR -> {
+                sb.append("    <LinearLayout\n")
+                sb.append("        android:layout_width=\"$lebar\"\n")
+                sb.append("        android:layout_height=\"wrap_content\"\n")
+                sb.append("        android:orientation=\"vertical\"\n")
+                sb.append("        android:background=\"").append(k.warnaLatar.keHex()).append("\"\n")
+                sb.append(pad)
+                sb.append("        android:layout_marginBottom=\"12dp\">\n")
+                sb.append("        <TextView\n")
+                sb.append("            android:layout_width=\"wrap_content\"\n")
+                sb.append("            android:layout_height=\"wrap_content\"\n")
+                sb.append("            android:text=\"").append(escapeXml(k.teks)).append("\"\n")
+                sb.append("            android:textColor=\"").append(k.warnaTeks.keHex()).append("\"\n")
+                sb.append("            android:textSize=\"").append(k.ukuranTeks.toInt()).append("sp\"\n")
+                sb.append("            android:textStyle=\"bold\" />\n")
+                for (i in 1..3) {
+                    sb.append("        <TextView\n")
+                    sb.append("            android:layout_width=\"wrap_content\"\n")
+                    sb.append("            android:layout_height=\"wrap_content\"\n")
+                    sb.append("            android:text=\"Item $i\"\n")
+                    sb.append("            android:textColor=\"").append(k.warnaTeks.keHex()).append("\"\n")
+                    sb.append("            android:textSize=\"14sp\" />\n")
+                }
+                sb.append("    </LinearLayout>\n\n")
+            }
+            Jenis.INPUT -> {
+                sb.append("    <EditText\n")
+                sb.append("        android:layout_width=\"$lebar\"\n")
+                sb.append("        android:layout_height=\"wrap_content\"\n")
+                sb.append("        android:hint=\"").append(escapeXml(k.teks)).append("\"\n")
+                sb.append("        android:textColor=\"").append(k.warnaTeks.keHex()).append("\"\n")
+                sb.append("        android:textColorHint=\"#8B96AB\"\n")
+                sb.append("        android:textSize=\"").append(k.ukuranTeks.toInt()).append("sp\"\n")
+                sb.append("        android:background=\"").append(k.warnaLatar.keHex()).append("\"\n")
+                sb.append(pad)
+                sb.append("        android:layout_marginBottom=\"12dp\" />\n\n")
+            }
+        }
+    }
+    sb.append("</LinearLayout>\n")
+    return sb.toString()
+}
+
+fun eksporCompose(daftar: List<Komponen>, aksen: Long, latar: Long): String {
+    val sb = StringBuilder()
+    sb.append("@Composable\nfun LayoutHasil() {\n")
+    sb.append("    Column(\n")
+    sb.append("        modifier = Modifier.fillMaxSize()\n")
+    sb.append("            .background(Color(0xFF").append(latar.keHex().removePrefix("#")).append("))\n")
+    sb.append("            .padding(16.dp),\n")
+    sb.append("        verticalArrangement = Arrangement.spacedBy(12.dp)\n")
+    sb.append("    ) {\n")
+    for (k in daftar) {
+        val lebar = if (k.lebarPenuh) "fillMaxWidth()" else "fillMaxWidth(0.5f)"
+        val latarHex = k.warnaLatar.keHex().removePrefix("#")
+        val teksHex = k.warnaTeks.keHex().removePrefix("#")
+        when (k.jenis) {
+            Jenis.TEKS -> {
+                sb.append("        Text(\n")
+                sb.append("            text = \"").append(k.teks.replace("\"", "\\\"")).append("\",\n")
+                sb.append("            color = Color(0xFF").append(teksHex).append("),\n")
+                sb.append("            fontSize = ").append(k.ukuranTeks.toInt()).append(".sp,\n")
+                sb.append("            modifier = Modifier.").append(lebar).append("\n")
+                sb.append("                .clip(RoundedCornerShape(").append(k.radius).append(".dp))\n")
+                sb.append("                .background(Color(0xFF").append(latarHex).append("))\n")
+                sb.append("                .padding(").append(k.padding).append(".dp)\n")
+                sb.append("        )\n")
+            }
+            Jenis.TOMBOL -> {
+                sb.append("        Button(\n")
+                sb.append("            onClick = {},\n")
+                sb.append("            modifier = Modifier.").append(lebar).append(",\n")
+                sb.append("            shape = RoundedCornerShape(").append(k.radius).append(".dp),\n")
+                sb.append("            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF").append(latarHex).append("))\n")
+                sb.append("        ) {\n")
+                sb.append("            Text(\"").append(k.teks.replace("\"", "\\\"")).append("\", color = Color(0xFF").append(teksHex).append("), fontSize = ").append(k.ukuranTeks.toInt()).append(".sp)\n")
+                sb.append("        }\n")
+            }
+            Jenis.GAMBAR -> {
+                sb.append("        Box(\n")
+                sb.append("            modifier = Modifier.").append(lebar).append("\n")
+                sb.append("                .height(140.dp)\n")
+                sb.append("                .clip(RoundedCornerShape(").append(k.radius).append(".dp))\n")
+                sb.append("                .background(Color(0xFF").append(latarHex).append(")),\n")
+                sb.append("            contentAlignment = Alignment.Center\n")
+                sb.append("        ) {\n")
+                sb.append("            Text(\"").append(k.teks.replace("\"", "\\\"")).append("\", color = Color(0xFF").append(teksHex).append("))\n")
+                sb.append("        }\n")
+            }
+            Jenis.KARTU -> {
+                sb.append("        Column(\n")
+                sb.append("            modifier = Modifier.").append(lebar).append("\n")
+                sb.append("                .clip(RoundedCornerShape(").append(k.radius).append(".dp))\n")
+                sb.append("                .background(Color(0xFF").append(latarHex).append("))\n")
+                sb.append("                .padding(").append(k.padding).append(".dp)\n")
+                sb.append("        ) {\n")
+                sb.append("            Text(\"").append(k.teks.replace("\"", "\\\"")).append("\", color = Color(0xFF").append(teksHex).append("), fontSize = ").append(k.ukuranTeks.toInt()).append(".sp, fontWeight = FontWeight.Bold)\n")
+                sb.append("            Text(\"Isi kartu contoh.\", color = Color(0xFF").append(teksHex).append("), fontSize = 13.sp)\n")
+                sb.append("        }\n")
+            }
+            Jenis.DAFTAR -> {
+                sb.append("        Column(\n")
+                sb.append("            modifier = Modifier.").append(lebar).append("\n")
+                sb.append("                .clip(RoundedCornerShape(").append(k.radius).append(".dp))\n")
+                sb.append("                .background(Color(0xFF").append(latarHex).append("))\n")
+                sb.append("                .padding(").append(k.padding).append(".dp)\n")
+                sb.append("        ) {\n")
+                sb.append("            Text(\"").append(k.teks.replace("\"", "\\\"")).append("\", color = Color(0xFF").append(teksHex).append("), fontSize = ").append(k.ukuranTeks.toInt()).append(".sp, fontWeight = FontWeight.Bold)\n")
+                for (i in 1..3) {
+                    sb.append("            Text(\"Item $i\", color = Color(0xFF").append(teksHex).append("), fontSize = 14.sp)\n")
+                }
+                sb.append("        }\n")
+            }
+            Jenis.INPUT -> {
+                sb.append("        OutlinedTextField(\n")
+                sb.append("            value = \"\",\n")
+                sb.append("            onValueChange = {},\n")
+                sb.append("            placeholder = { Text(\"").append(k.teks.replace("\"", "\\\"")).append("\") },\n")
+                sb.append("            modifier = Modifier.").append(lebar).append("\n")
+                sb.append("                .clip(RoundedCornerShape(").append(k.radius).append(".dp))\n")
+                sb.append("                .background(Color(0xFF").append(latarHex).append("))\n")
+                sb.append("        )\n")
+            }
+        }
+    }
+    sb.append("    }\n}\n")
+    return sb.toString()
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { UIEditorApp() }
+    }
+}
+
+@Composable
+fun UIEditorApp() {
+    val context = LocalContext.current
+    val daftar = remember {
+        mutableStateListOf(
+            Komponen(1, Jenis.TEKS, "Selamat datang di UI Editor", 0xFF1E2433L, 0xFFE9EDF5L, 18f, 12, 12, true),
+            Komponen(2, Jenis.TOMBOL, "Tombol Contoh", 0xFF7C3AEDL, 0xFFFFFFFFL, 16f, 24, 12, true),
+            Komponen(3, Jenis.KARTU, "Kartu Contoh", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 16, 16, true)
+        )
+    }
+    var terpilih by remember { mutableStateOf<Long?>(null) }
+    var aksen by remember { mutableStateOf(0xFF7C3AEDL) }
+    var latarKanvas by remember { mutableStateOf(0xFF11141BL) }
+    var idBerikutnya by remember { mutableStateOf(100L) }
+
+    fun perbarui(id: Long, ubah: (Komponen) -> Komponen) {
+        val i = daftar.indexOfFirst { it.id == id }
+        if (i >= 0) daftar[i] = ubah(daftar[i])
+    }
+
+    fun pindah(id: Long, arah: Int) {
+        val i = daftar.indexOfFirst { it.id == id }
+        val j = i + arah
+        if (i < 0 || j < 0 || j >= daftar.size) return
+        val tmp = daftar[i]
+        daftar[i] = daftar[j]
+        daftar[j] = tmp
+    }
+
+    val terpilihKomponen = daftar.firstOrNull { it.id == terpilih }
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Color(aksen),
+            secondary = Color(aksen),
+            background = Color(0xFF0B0E13),
+            surface = Color(0xFF171C28),
+            onBackground = Color(0xFFE9EDF5),
+            onSurface = Color(0xFFE9EDF5)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF0B0E13))
+        ) {
+            // Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF171C28))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("UI Editor", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("Rancang layout Android dari nol", color = Color(0xFF8B96AB), fontSize = 12.sp)
+                }
+                Text("${daftar.size} komponen", color = Color(aksen), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+
+            // Kanvas preview
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(Color(latarKanvas))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (daftar.isEmpty()) {
+                        Text(
+                            "Kanvas kosong. Tambah komponen dari panel di bawah.",
+                            color = Color(0xFF8B96AB),
+                            fontSize = 14.sp
+                        )
+                    }
+                    for (k in daftar) {
+                        TampilKomponen(
+                            k = k,
+                            dipilih = k.id == terpilih,
+                            aksen = aksen,
+                            onPilih = { terpilih = if (terpilih == k.id) null else k.id }
+                        )
+                    }
+                }
+            }
+
+            // Panel editor
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(360.dp)
+                    .background(Color(0xFF171C28))
+                    .verticalScroll(rememberScrollState())
+                    .padding(12.dp)
+            ) {
+                Text("Tambah komponen", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (jenis in Jenis.values()) {
+                        Button(
+                            onClick = {
+                                val baru = komponenBaru(idBerikutnya, jenis, aksen)
+                                idBerikutnya += 1
+                                daftar.add(baru)
+                                terpilih = baru.id
+                            }
+                        ) {
+                            Text(
+                                when (jenis) {
+                                    Jenis.TEKS -> "Teks"
+                                    Jenis.TOMBOL -> "Tombol"
+                                    Jenis.GAMBAR -> "Gambar"
+                                    Jenis.KARTU -> "Kartu"
+                                    Jenis.DAFTAR -> "Daftar"
+                                    Jenis.INPUT -> "Input"
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text("Warna global", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Spacer(Modifier.height(6.dp))
+                Text("Aksen", color = Color(0xFF8B96AB), fontSize = 12.sp)
+                BarisWarna(aksen) { aksen = it }
+                Spacer(Modifier.height(6.dp))
+                Text("Latar kanvas", color = Color(0xFF8B96AB), fontSize = 12.sp)
+                BarisWarna(latarKanvas) { latarKanvas = it }
+
+                if (terpilihKomponen != null) {
+                    val k = terpilihKomponen
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Edit: ${k.jenis} — \"${k.teks}\"",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = k.teks,
+                        onValueChange = { baru -> perbarui(k.id) { komp -> komp.copy(teks = baru) } },
+                        label = { Text("Teks") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text("Warna latar", color = Color(0xFF8B96AB), fontSize = 12.sp)
+                    BarisWarna(k.warnaLatar) { perbarui(k.id) { it.copy(warnaLatar = it) } }
+                    KolomHex("Hex warna latar", k.warnaLatar) { perbarui(k.id) { it.copy(warnaLatar = it) } }
+                    Spacer(Modifier.height(6.dp))
+                    Text("Warna teks", color = Color(0xFF8B96AB), fontSize = 12.sp)
+                    BarisWarna(k.warnaTeks) { perbarui(k.id) { it.copy(warnaTeks = it) } }
+                    KolomHex("Hex warna teks", k.warnaTeks) { perbarui(k.id) { it.copy(warnaTeks = it) } }
+                    Spacer(Modifier.height(8.dp))
+                    BarisSlider("Ukuran teks", k.ukuranTeks, 10f, 28f, "sp") {
+                        perbarui(k.id) { it.copy(ukuranTeks = it) }
+                    }
+                    BarisSlider("Radius sudut", k.radius.toFloat(), 0f, 28f, "dp") {
+                        perbarui(k.id) { it.copy(radius = it.toInt()) }
+                    }
+                    BarisSlider("Padding", k.padding.toFloat(), 0f, 24f, "dp") {
+                        perbarui(k.id) { it.copy(padding = it.toInt()) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Lebar", color = Color(0xFF8B96AB), fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { perbarui(k.id) { it.copy(lebarPenuh = true) } },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (k.lebarPenuh) Color(aksen) else Color(0xFF2A3145)
+                            )
+                        ) { Text("Penuh") }
+                        Button(
+                            onClick = { perbarui(k.id) { it.copy(lebarPenuh = false) } },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (!k.lebarPenuh) Color(aksen) else Color(0xFF2A3145)
+                            )
+                        ) { Text("Setengah") }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { pindah(k.id, -1) }, modifier = Modifier.weight(1f)) { Text("Naik") }
+                        Button(onClick = { pindah(k.id, 1) }, modifier = Modifier.weight(1f)) { Text("Turun") }
+                        Button(
+                            onClick = {
+                                daftar.remove(k)
+                                terpilih = null
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Hapus") }
+                    }
+                } else {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Ketuk komponen di kanvas untuk mengeditnya.",
+                        color = Color(0xFF8B96AB),
+                        fontSize = 12.sp
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text("Ekspor", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { salin(context, "XML layout", eksporXml(daftar, aksen, latarKanvas)) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Salin XML") }
+                    Button(
+                        onClick = { bagikan(context, "Layout XML — UI Editor", eksporXml(daftar, aksen, latarKanvas)) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Bagikan XML") }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { salin(context, "Kode Compose", eksporCompose(daftar, aksen, latarKanvas)) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Salin Compose") }
+                    Button(
+                        onClick = { bagikan(context, "Kode Compose — UI Editor", eksporCompose(daftar, aksen, latarKanvas)) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Bagikan Compose") }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Kode dibuat dari kanvas saat ini.",
+                    color = Color(0xFF8B96AB),
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun TampilKomponen(k: Komponen, dipilih: Boolean, aksen: Long, onPilih: () -> Unit) {
+    val bentuk = RoundedCornerShape(k.radius.dp)
+    val lebar = if (k.lebarPenuh) Modifier.fillMaxWidth() else Modifier.fillMaxWidth(0.5f)
+    val dasar = lebar
+        .clip(bentuk)
+        .background(Color(k.warnaLatar))
+        .clickable { onPilih() }
+        .then(if (dipilih) Modifier.border(2.dp, Color(aksen), bentuk) else Modifier)
+    when (k.jenis) {
+        Jenis.TEKS -> {
+            Box(dasar.padding(k.padding.dp)) {
+                Text(k.teks, color = Color(k.warnaTeks), fontSize = k.ukuranTeks.sp)
+            }
+        }
+        Jenis.TOMBOL -> {
+            Box(dasar.padding(k.padding.dp), contentAlignment = Alignment.Center) {
+                Text(k.teks, color = Color(k.warnaTeks), fontSize = k.ukuranTeks.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Jenis.GAMBAR -> {
+            Box(dasar.height(140.dp), contentAlignment = Alignment.Center) {
+                Text(k.teks, color = Color(k.warnaTeks), fontSize = k.ukuranTeks.sp)
+            }
+        }
+        Jenis.KARTU -> {
+            Column(dasar.padding(k.padding.dp)) {
+                Text(k.teks, color = Color(k.warnaTeks), fontSize = k.ukuranTeks.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text("Isi kartu contoh. Ketuk untuk mengedit.", color = Color(k.warnaTeks).copy(alpha = 0.7f), fontSize = 13.sp)
+            }
+        }
+        Jenis.DAFTAR -> {
+            Column(dasar.padding(k.padding.dp)) {
+                Text(k.teks, color = Color(k.warnaTeks), fontSize = k.ukuranTeks.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                for (i in 1..3) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF2A3145))
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text("Item $i", color = Color(k.warnaTeks), fontSize = 14.sp)
+                            Text("Deskripsi item $i", color = Color(k.warnaTeks).copy(alpha = 0.7f), fontSize = 12.sp)
+                        }
+                    }
+                    if (i < 3) Spacer(Modifier.height(10.dp))
+                }
+            }
+        }
+        Jenis.INPUT -> {
+            Box(
+                dasar
+                    .border(1.dp, Color(0xFF3A4358), bentuk)
+                    .padding(k.padding.dp)
+            ) {
+                Text(k.teks, color = Color(k.warnaTeks).copy(alpha = 0.6f), fontSize = k.ukuranTeks.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun BarisWarna(pilihan: Long, onPilih: (Long) -> Unit) {
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        for ((_, hex) in PALET) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(hex))
+                    .border(
+                        if (pilihan == hex) 2.dp else 1.dp,
+                        if (pilihan == hex) Color.White else Color(0xFF3A4358),
+                        CircleShape
+                    )
+                    .clickable { onPilih(hex) }
+            )
+        }
+    }
+}
+
+@Composable
+fun KolomHex(label: String, nilai: Long, onTerapkan: (Long) -> Unit) {
+    var teks by remember(nilai) { mutableStateOf(nilai.keHex()) }
+    val context = LocalContext.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 6.dp)
+    ) {
+        OutlinedTextField(
+            value = teks,
+            onValueChange = { teks = it },
+            label = { Text(label) },
+            singleLine = true,
+            modifier = Modifier.weight(1f)
+        )
+        Button(
+            onClick = {
+                val parsed = parseHex(teks)
+                if (parsed != null) {
+                    onTerapkan(parsed)
+                } else {
+                    Toast.makeText(context, "Format hex salah, contoh #7C3AED", Toast.LENGTH_SHORT).show()
+                }
+            }
+        ) { Text("OK") }
+    }
+}
+
+@Composable
+fun BarisSlider(label: String, nilai: Float, min: Float, max: Float, satuan: String, onUbah: (Float) -> Unit) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, color = Color(0xFF8B96AB), fontSize = 12.sp)
+            Text("${nilai.toInt()}$satuan", color = Color.White, fontSize = 12.sp)
+        }
+        Slider(
+            value = nilai,
+            onValueChange = onUbah,
+            valueRange = min..max
+        )
+    }
+}
