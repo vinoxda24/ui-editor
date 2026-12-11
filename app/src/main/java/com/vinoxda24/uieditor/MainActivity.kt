@@ -729,6 +729,7 @@ fun UIEditorApp() {
     var idBerikutnya by remember { mutableStateOf(100L) }
     var tampilEkspor by remember { mutableStateOf(false) }
     var tampilImpor by remember { mutableStateOf(false) }
+    var tampilEdit by remember { mutableStateOf(false) }
     var teksImpor by remember { mutableStateOf("") }
 
     fun perbarui(id: Long, ubah: (Komponen) -> Komponen) {
@@ -788,19 +789,17 @@ fun UIEditorApp() {
                             k = k,
                             dipilih = k.id == terpilih,
                             aksen = aksen,
-                            onPilih = { terpilih = if (terpilih == k.id) null else k.id }
+                            onPilih = { terpilih = k.id; tampilEdit = true }
                         )
                     }
                 }
             }
 
-            // Panel editor
+            // Panel bawah: pil tambah komponen + warna global
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(360.dp)
                     .background(Color(0xFF171C28))
-                    .verticalScroll(rememberScrollState())
                     .padding(12.dp)
             ) {
                 Row(
@@ -833,85 +832,12 @@ fun UIEditorApp() {
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 Text("Aksen", color = Color(0xFF8B96AB), fontSize = 12.sp)
                 BarisWarna(aksen) { aksen = it }
                 Spacer(Modifier.height(6.dp))
                 Text("Latar kanvas", color = Color(0xFF8B96AB), fontSize = 12.sp)
                 BarisWarna(latarKanvas) { latarKanvas = it }
-
-                if (terpilihKomponen != null) {
-                    val k = terpilihKomponen
-                    Spacer(Modifier.height(16.dp))
-                    OutlinedTextField(
-                        value = k.teks,
-                        onValueChange = { baru -> perbarui(k.id) { komp -> komp.copy(teks = baru) } },
-                        label = { Text("Teks") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text("Warna latar", color = Color(0xFF8B96AB), fontSize = 12.sp)
-                    BarisWarna(k.warnaLatar) { warnaBaru -> perbarui(k.id) { it.copy(warnaLatar = warnaBaru) } }
-                    KolomHex("Hex warna latar", k.warnaLatar) { warnaBaru -> perbarui(k.id) { it.copy(warnaLatar = warnaBaru) } }
-                    Spacer(Modifier.height(6.dp))
-                    Text("Warna teks", color = Color(0xFF8B96AB), fontSize = 12.sp)
-                    BarisWarna(k.warnaTeks) { warnaBaru -> perbarui(k.id) { it.copy(warnaTeks = warnaBaru) } }
-                    KolomHex("Hex warna teks", k.warnaTeks) { warnaBaru -> perbarui(k.id) { it.copy(warnaTeks = warnaBaru) } }
-                    Spacer(Modifier.height(8.dp))
-                    BarisSlider("Ukuran teks", k.ukuranTeks, 10f, 28f, "sp") { nilai ->
-                        perbarui(k.id) { it.copy(ukuranTeks = nilai) }
-                    }
-                    BarisSlider("Radius sudut", k.radius.toFloat(), 0f, 28f, "dp") { nilai ->
-                        perbarui(k.id) { it.copy(radius = nilai.toInt()) }
-                    }
-                    BarisSlider("Padding", k.padding.toFloat(), 0f, 24f, "dp") { nilai ->
-                        perbarui(k.id) { it.copy(padding = nilai.toInt()) }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text("Lebar", color = Color(0xFF8B96AB), fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { perbarui(k.id) { it.copy(lebarPenuh = true) } },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (k.lebarPenuh) Color(aksen) else Color(0xFF2A3145)
-                            )
-                        ) { Text("Penuh") }
-                        Button(
-                            onClick = { perbarui(k.id) { it.copy(lebarPenuh = false) } },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (!k.lebarPenuh) Color(aksen) else Color(0xFF2A3145)
-                            )
-                        ) { Text("Setengah") }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { pindah(k.id, -1) }, modifier = Modifier.weight(1f)) { Text("Naik") }
-                        Button(onClick = { pindah(k.id, 1) }, modifier = Modifier.weight(1f)) { Text("Turun") }
-                        Button(
-                            onClick = {
-                                daftar.remove(k)
-                                terpilih = null
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Hapus") }
-                    }
-                } else {
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        "Ketuk komponen di kanvas untuk mengeditnya.",
-                        color = Color(0xFF8B96AB),
-                        fontSize = 12.sp
-                    )
-                }
-
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Tombol Ekspor & Impor selalu terlihat di bar bawah.",
-                    color = Color(0xFF8B96AB),
-                    fontSize = 12.sp
-                )
             }
 
             // Bar aksi bawah — selalu terlihat, di luar scroll panel editor
@@ -935,6 +861,80 @@ fun UIEditorApp() {
                         .weight(1f)
                         .height(52.dp)
                 ) { Text("Impor", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+            }
+
+            // Dialog Edit komponen (dibuka dengan ketuk komponen di kanvas)
+            if (tampilEdit && terpilihKomponen != null) {
+                val k = terpilihKomponen
+                AlertDialog(
+                    onDismissRequest = { tampilEdit = false; terpilih = null },
+                    title = { Text("Edit komponen") },
+                    text = {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState())
+                        ) {
+                            OutlinedTextField(
+                                value = k.teks,
+                                onValueChange = { baru -> perbarui(k.id) { komp -> komp.copy(teks = baru) } },
+                                label = { Text("Teks") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text("Warna latar", color = Color(0xFF8B96AB), fontSize = 12.sp)
+                            BarisWarna(k.warnaLatar) { warnaBaru -> perbarui(k.id) { it.copy(warnaLatar = warnaBaru) } }
+                            KolomHex("Hex warna latar", k.warnaLatar) { warnaBaru -> perbarui(k.id) { it.copy(warnaLatar = warnaBaru) } }
+                            Spacer(Modifier.height(6.dp))
+                            Text("Warna teks", color = Color(0xFF8B96AB), fontSize = 12.sp)
+                            BarisWarna(k.warnaTeks) { warnaBaru -> perbarui(k.id) { it.copy(warnaTeks = warnaBaru) } }
+                            KolomHex("Hex warna teks", k.warnaTeks) { warnaBaru -> perbarui(k.id) { it.copy(warnaTeks = warnaBaru) } }
+                            Spacer(Modifier.height(8.dp))
+                            BarisSlider("Ukuran teks", k.ukuranTeks, 10f, 28f, "sp") { nilai ->
+                                perbarui(k.id) { it.copy(ukuranTeks = nilai) }
+                            }
+                            BarisSlider("Radius sudut", k.radius.toFloat(), 0f, 28f, "dp") { nilai ->
+                                perbarui(k.id) { it.copy(radius = nilai.toInt()) }
+                            }
+                            BarisSlider("Padding", k.padding.toFloat(), 0f, 24f, "dp") { nilai ->
+                                perbarui(k.id) { it.copy(padding = nilai.toInt()) }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text("Lebar", color = Color(0xFF8B96AB), fontSize = 12.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { perbarui(k.id) { it.copy(lebarPenuh = true) } },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (k.lebarPenuh) Color(aksen) else Color(0xFF2A3145)
+                                    )
+                                ) { Text("Penuh") }
+                                Button(
+                                    onClick = { perbarui(k.id) { it.copy(lebarPenuh = false) } },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (!k.lebarPenuh) Color(aksen) else Color(0xFF2A3145)
+                                    )
+                                ) { Text("Setengah") }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { pindah(k.id, -1) }, modifier = Modifier.weight(1f)) { Text("Naik") }
+                                Button(onClick = { pindah(k.id, 1) }, modifier = Modifier.weight(1f)) { Text("Turun") }
+                                Button(
+                                    onClick = {
+                                        daftar.remove(k)
+                                        terpilih = null
+                                        tampilEdit = false
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Hapus") }
+                            }
+                        }
+                    },
+                    confirmButton = {},
+                    dismissButton = {
+                        TextButton(onClick = { tampilEdit = false; terpilih = null }) { Text("Tutup") }
+                    }
+                )
             }
 
             // Dialog Ekspor
