@@ -803,8 +803,6 @@ fun UIEditorApp() {
                     .verticalScroll(rememberScrollState())
                     .padding(12.dp)
             ) {
-                Text("Tambah komponen", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -836,8 +834,6 @@ fun UIEditorApp() {
                 }
 
                 Spacer(Modifier.height(16.dp))
-                Text("Warna global", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Spacer(Modifier.height(6.dp))
                 Text("Aksen", color = Color(0xFF8B96AB), fontSize = 12.sp)
                 BarisWarna(aksen) { aksen = it }
                 Spacer(Modifier.height(6.dp))
