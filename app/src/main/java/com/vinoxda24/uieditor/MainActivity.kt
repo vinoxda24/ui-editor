@@ -129,12 +129,12 @@ fun bagikan(context: Context, judul: String, teks: String) {
 }
 
 fun komponenBaru(id: Long, jenis: Jenis, aksen: Long): Komponen = when (jenis) {
-    Jenis.TEKS -> Komponen(id, jenis, "Teks baru", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 12, 12, true)
-    Jenis.TOMBOL -> Komponen(id, jenis, "Tombol", aksen, 0xFFFFFFFFL, 16f, 24, 12, true)
+    Jenis.TEKS -> Komponen(id, jenis, "Teks baru", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 12, 8, true)
+    Jenis.TOMBOL -> Komponen(id, jenis, "Tombol", aksen, 0xFFFFFFFFL, 16f, 16, 8, true)
     Jenis.GAMBAR -> Komponen(id, jenis, "Gambar (placeholder)", 0xFF2A3145L, 0xFF8B96ABL, 14f, 12, 0, true)
-    Jenis.KARTU -> Komponen(id, jenis, "Judul Kartu", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 16, 16, true)
-    Jenis.DAFTAR -> Komponen(id, jenis, "Daftar", 0xFF1E2433L, 0xFFE9EDF5L, 15f, 12, 12, true)
-    Jenis.INPUT -> Komponen(id, jenis, "Tulis di sini...", 0xFF1E2433L, 0xFFE9EDF5L, 15f, 12, 12, true)
+    Jenis.KARTU -> Komponen(id, jenis, "Judul Kartu", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 16, 8, true)
+    Jenis.DAFTAR -> Komponen(id, jenis, "Daftar", 0xFF1E2433L, 0xFFE9EDF5L, 15f, 12, 8, true)
+    Jenis.INPUT -> Komponen(id, jenis, "Tulis di sini...", 0xFF1E2433L, 0xFFE9EDF5L, 15f, 12, 8, true)
 }
 
 fun eksporXml(daftar: List<Komponen>, aksen: Long, latar: Long): String {
@@ -717,9 +717,9 @@ fun UIEditorApp() {
     val context = LocalContext.current
     val daftar = remember {
         mutableStateListOf(
-            Komponen(1, Jenis.TEKS, "Selamat datang di UI Editor", 0xFF1E2433L, 0xFFE9EDF5L, 18f, 12, 12, true),
-            Komponen(2, Jenis.TOMBOL, "Tombol Contoh", 0xFF7C3AEDL, 0xFFFFFFFFL, 16f, 24, 12, true),
-            Komponen(3, Jenis.KARTU, "Kartu Contoh", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 16, 16, true)
+            Komponen(1, Jenis.TEKS, "Selamat datang di UI Editor", 0xFF1E2433L, 0xFFE9EDF5L, 18f, 12, 8, true),
+            Komponen(2, Jenis.TOMBOL, "Tombol Contoh", 0xFF7C3AEDL, 0xFFFFFFFFL, 16f, 16, 8, true),
+            Komponen(3, Jenis.KARTU, "Kartu Contoh", 0xFF1E2433L, 0xFFE9EDF5L, 16f, 16, 8, true)
         )
     }
     var terpilih by remember { mutableStateOf<Long?>(null) }
@@ -773,7 +773,7 @@ fun UIEditorApp() {
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (daftar.isEmpty()) {
                         Text(
@@ -1098,7 +1098,7 @@ fun TampilKomponen(k: Komponen, dipilih: Boolean, aksen: Long, onPilih: () -> Un
             }
         }
         Jenis.GAMBAR -> {
-            Box(dasar.height(140.dp), contentAlignment = Alignment.Center) {
+            Box(dasar.height(96.dp), contentAlignment = Alignment.Center) {
                 Text(k.teks, color = Color(k.warnaTeks), fontSize = k.ukuranTeks.sp)
             }
         }
@@ -1112,12 +1112,12 @@ fun TampilKomponen(k: Komponen, dipilih: Boolean, aksen: Long, onPilih: () -> Un
         Jenis.DAFTAR -> {
             Column(dasar.padding(k.padding.dp)) {
                 Text(k.teks, color = Color(k.warnaTeks), fontSize = k.ukuranTeks.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 for (i in 1..3) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .background(Color(0xFF2A3145))
                         )
@@ -1127,7 +1127,7 @@ fun TampilKomponen(k: Komponen, dipilih: Boolean, aksen: Long, onPilih: () -> Un
                             Text("Deskripsi item $i", color = Color(k.warnaTeks).copy(alpha = 0.7f), fontSize = 12.sp)
                         }
                     }
-                    if (i < 3) Spacer(Modifier.height(10.dp))
+                    if (i < 3) Spacer(Modifier.height(6.dp))
                 }
             }
         }
