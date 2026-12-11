@@ -176,7 +176,7 @@ fun gantiVariabelCss(teks: String): String {
     val peta = kumpulkanVariabelCss(teks)
     if (peta.isEmpty()) return teks
     var hasil = teks
-    repeat(5) {
+    for (ulang in 0 until 5) {
         var berubah = false
         for ((nama, nilai) in peta) {
             val r = Regex("""var\(\s*--""" + Regex.escape(nama) + """\s*(?:,\s*([^)]*))?\)""")
